@@ -102,10 +102,13 @@ async function compose(
       const tiles = await Promise.all(
         fields.map(([table, field]) => feed.field(results, table, field)),
       )
+      const display = framing
+        ? reader({ ...state.settings, 'network.projection': framing.projection })
+        : settings
       const scene = sceneOf(
         data,
         definition,
-        settings,
+        display,
         networkLook(settings, style['export.theme']),
         {
           mappings: state.mappings,
@@ -128,7 +131,7 @@ async function compose(
         ...(framing && { camera: framed(framing, size) }),
       })
       views.push(view)
-      view.orbit = settings.get('network.orbit')
+      view.orbit = framing?.orbit ?? settings.get('network.orbit')
       if (!framing) {
         view.camera = { pitch: settings.get('network.tilt') }
         void view.fit(caseFit(data, definition.drawing), { signal }).catch(bridge.report)

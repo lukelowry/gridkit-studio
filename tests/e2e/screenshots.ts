@@ -81,8 +81,8 @@ async function show(bench: TestHost, path: string, map: Field, channels: Channel
   return { uri, network, session: bench.studio.get(uri.toString())! }
 }
 
-async function tilt({ network }: Awaited<ReturnType<typeof show>>) {
-  await network.getByRole('button', { name: 'Tilt', exact: true }).click()
+async function tilt(bench: TestHost, network: Frame) {
+  await bench.title('Tilt')
   await until(async () => {
     const view = await network.evaluate<{ camera: { pitch?: number } } | null>('gridkitSelection()')
     return (view?.camera.pitch ?? 0) > 0
@@ -91,9 +91,8 @@ async function tilt({ network }: Awaited<ReturnType<typeof show>>) {
 
 export async function run() {
   const bench = await testHost()
-  // Every setting changed here is restored at the end, including the tilt the Tilt button sets.
   const settings = vscode.workspace.getConfiguration('gridkitStudio')
-  const changed = new Set(['network.tilt'])
+  const changed = new Set<string>()
   const set = (key: string, value: unknown) => {
     changed.add(key)
     return settings.update(key, value, vscode.ConfigurationTarget.Global)
@@ -111,7 +110,7 @@ export async function run() {
       'vertexColor',
       'vertexHeight',
     ])
-    await tilt(large)
+    await tilt(bench, large.network)
     await idle(large.network)
     await large.network.locator('canvas').hover()
     await bench.page.mouse.wheel(0, -240)
@@ -135,7 +134,7 @@ export async function run() {
     })
     await vscode.commands.executeCommand('workbench.action.closePanel')
     wide.session.transport.seek(0.15)
-    await tilt({ ...wide, uri: initial.uri })
+    await tilt(bench, wide.network)
     await idle(wide.network)
     // Zoom in around the faulted bus, which stays under the pointer.
     const canvas = (await wide.network.locator('canvas').boundingBox())!
@@ -150,7 +149,6 @@ export async function run() {
     }
     await bench.page.mouse.move(0, WINDOW.height / 2)
     await shoot(bench, 'activsg25k', wide.network)
-    await set('network.tilt', undefined)
 
     // IEEE39 during a fault at bus 16, with every bus voltage in the Network and the Monitor.
     await bench.reset()

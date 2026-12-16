@@ -3,13 +3,11 @@
 import * as vscode from 'vscode'
 
 import { type Field, leaf, networkRole } from '../protocol/document.js'
-import { settingsOf, viewId } from '../protocol/ids.js'
+import { CAMERA_COMMANDS, settingsOf, viewId } from '../protocol/ids.js'
 import { type Channel, CHANNELS, channelsFor, channelsOf, rangeOf } from '../protocol/mappings.js'
 import { mappingOf, type Target } from '../protocol/menus.js'
 import type { Summary } from '../protocol/messages.js'
-import { TILTED } from '../protocol/settings.js'
 import { askRange, type Commands, type Context } from './commands.js'
-import { displayOf, setDisplay } from './settings.js'
 
 export function registerDisplay({ studio, registrations, command, action, focus }: Commands) {
   /** The view a command acts on: its menu's view, else the active Network editor alone (title bar
@@ -21,6 +19,8 @@ export function registerDisplay({ studio, registrations, command, action, focus 
       ? { view: 'network', active: true }
       : { active: false }
   }
+  for (const id of CAMERA_COMMANDS) command(id, (context) => action(context, id, 'network', true))
+
   command('fitAll', (context) => {
     const { view, active } = canvasOf(context)
     action(context, 'fitAll', view, active)
@@ -77,9 +77,6 @@ export function registerDisplay({ studio, registrations, command, action, focus 
     )
     if (!selected) return
     session.channel(channel.key, selected.field)
-    const uri = vscode.Uri.parse(session.uri)
-    if (channel.key === 'vertexHeight' && selected.field && displayOf(uri)['network.tilt'] === 0)
-      await setDisplay(uri, 'network.tilt', TILTED)
   })
   command('scales', async (context) => {
     const { session } = context
@@ -131,10 +128,6 @@ export function registerDisplay({ studio, registrations, command, action, focus 
     if (!picked) return
     const channels = picked.map(({ channel }) => channel)
     session.map(field, channels, rangeOf(mappings, field))
-    // Height is only visible from the side, so tilt a flat Network as its Tilt button does.
-    const uri = vscode.Uri.parse(session.uri)
-    if (channels.includes('vertexHeight') && displayOf(uri)['network.tilt'] === 0)
-      await setDisplay(uri, 'network.tilt', TILTED)
   })
   command('mappingRange', async (context) => {
     const { session } = context

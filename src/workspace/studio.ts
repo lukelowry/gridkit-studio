@@ -278,6 +278,7 @@ export class Studio implements vscode.Disposable {
       hasSamples: (session?.results?.frames ?? 0) > 0,
       hasSelection: !!session?.selection,
       caseReady: !!file?.summary,
+      geographic: !!file?.summary?.definition.drawing.geographic,
       caseFiltered: !!(session?.table.filter || session?.table.equal),
       canSplit: !!session && session.monitors.length > session.shown.length,
     }

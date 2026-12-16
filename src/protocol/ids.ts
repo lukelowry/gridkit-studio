@@ -7,6 +7,17 @@ export const EXTENSION = 'lukelowery.gridkit-studio'
 
 export const PREFIX = 'gridkitStudio'
 
+export const CAMERA_COMMANDS = [
+  'projectFlat',
+  'projectTilt',
+  'projectGlobe',
+  'toggleOrbit',
+] as const
+export type CameraCommand = (typeof CAMERA_COMMANDS)[number]
+
+export const isCameraCommand = (id: string): id is CameraCommand =>
+  CAMERA_COMMANDS.some((command) => command === id)
+
 /** Every contributed command, without the prefix. */
 export const COMMANDS = [
   'openCase',
@@ -40,6 +51,7 @@ export const COMMANDS = [
   'nextSample',
   'goToEnd',
   'playbackSpeed',
+  ...CAMERA_COMMANDS,
   'fitAll',
   'reloadView',
   'timeWindow',
@@ -77,6 +89,7 @@ export const CONTEXT_KEYS = [
   'hasSamples',
   'hasSelection',
   'caseReady',
+  'geographic',
   'caseFiltered',
   /** The Monitor has a monitor it does not show. */
   'canSplit',

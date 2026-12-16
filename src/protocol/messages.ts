@@ -19,9 +19,10 @@ import type {
   ValueRange,
 } from './data.js'
 import type { Problem } from './errors.js'
+import type { CameraCommand } from './ids.js'
 import type { Mappings } from './mappings.js'
 import type { Cancel, Reply, Request } from './rpc.js'
-import type { DisplaySettings, ExportSettings, ViewSettings } from './settings.js'
+import type { ExportSettings, ViewSettings } from './settings.js'
 import type {
   Results,
   ResultsLayout,
@@ -226,16 +227,22 @@ export interface ViewState {
   exportSettings?: ExportSettings
 }
 
-/** The Network's camera, and its canvas size in CSS pixels. */
-export interface Framing {
+export interface NetworkCamera {
   readonly camera: Camera
+  readonly projection: ViewSettings['network.projection']
+  readonly orbit: number
+}
+
+export interface Framing extends NetworkCamera {
   readonly size: readonly [number, number]
 }
 
-/** Validates a framing sent by a page: a camera with a zoom, and a canvas with a positive size. */
+/** Checks the camera, projection, orbit and canvas size a Network editor sends to Export. */
 export function framingOf(value: unknown): Framing | undefined {
   if (!value || typeof value !== 'object') return undefined
-  const { camera, size } = value as { camera?: unknown; size?: unknown }
+  const { camera, size, projection, orbit } = value as Partial<Framing>
+  if (projection !== 'mercator' && projection !== 'globe') return undefined
+  if (typeof orbit !== 'number' || !Number.isFinite(orbit)) return undefined
   const zoomed =
     !!camera && typeof camera === 'object' && 'zoom' in camera && Number.isFinite(camera.zoom)
   const sized =
@@ -243,11 +250,12 @@ export function framingOf(value: unknown): Framing | undefined {
     size.length === 2 &&
     size.every((length) => typeof length === 'number' && length > 0 && Number.isFinite(length))
   return zoomed && sized
-    ? { camera: camera as Camera, size: [size[0] as number, size[1] as number] }
+    ? { camera, projection, orbit, size: [size[0] as number, size[1] as number] }
     : undefined
 }
 
-export type ViewAction = 'fitAll' | 'reloadView' | 'exportImage' | 'exportVideo' | 'cancelExport'
+export type ViewAction =
+  CameraCommand | 'fitAll' | 'reloadView' | 'exportImage' | 'exportVideo' | 'cancelExport'
 
 /** An export in progress: the file it writes and how far along it is. */
 export interface ExportStatus {
@@ -327,7 +335,11 @@ export type ViewMessage =
   | { kind: 'splitMonitor'; monitor?: Field }
   | { kind: 'unsplitMonitor'; monitor: Field }
   | { kind: 'framing'; framing: unknown }
-  | { kind: 'display'; values: Partial<DisplaySettings> }
+  | {
+      kind: 'exportSetting'
+      key: keyof ExportSettings
+      value: ExportSettings[keyof ExportSettings]
+    }
   | ({ kind: 'transport'; seq: number } & TransportAction)
   | { kind: 'table'; change: Partial<TableState> }
   /** The row count left by the Case panel's filters. */

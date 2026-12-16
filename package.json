@@ -300,6 +300,30 @@
         "enablement": "gridkitStudio.hasSamples"
       },
       {
+        "command": "gridkitStudio.projectFlat",
+        "title": "Flat",
+        "category": "GridKit Studio",
+        "enablement": "gridkitStudio.caseReady"
+      },
+      {
+        "command": "gridkitStudio.projectTilt",
+        "title": "Tilt",
+        "category": "GridKit Studio",
+        "enablement": "gridkitStudio.caseReady"
+      },
+      {
+        "command": "gridkitStudio.projectGlobe",
+        "title": "Globe",
+        "category": "GridKit Studio",
+        "enablement": "gridkitStudio.caseReady && gridkitStudio.geographic"
+      },
+      {
+        "command": "gridkitStudio.toggleOrbit",
+        "title": "Toggle Orbit",
+        "category": "GridKit Studio",
+        "enablement": "gridkitStudio.caseReady"
+      },
+      {
         "command": "gridkitStudio.fitAll",
         "title": "Fit All",
         "category": "GridKit Studio",
@@ -475,12 +499,42 @@
         "enablement": "gridkitStudio.hasSamples"
       }
     ],
+    "submenus": [
+      {
+        "id": "gridkitStudio.projection",
+        "label": "Projection"
+      }
+    ],
     "menus": {
+      "gridkitStudio.projection": [
+        {
+          "command": "gridkitStudio.projectFlat",
+          "group": "projection@1"
+        },
+        {
+          "command": "gridkitStudio.projectTilt",
+          "group": "projection@2"
+        },
+        {
+          "command": "gridkitStudio.projectGlobe",
+          "group": "projection@3"
+        }
+      ],
       "editor/title": [
+        {
+          "submenu": "gridkitStudio.projection",
+          "when": "activeCustomEditorId == gridkitStudio.network",
+          "group": "0_camera@1"
+        },
+        {
+          "command": "gridkitStudio.toggleOrbit",
+          "when": "activeCustomEditorId == gridkitStudio.network",
+          "group": "0_camera@2"
+        },
         {
           "command": "gridkitStudio.fitAll",
           "when": "activeCustomEditorId == gridkitStudio.network",
-          "group": "navigation@1"
+          "group": "0_camera@3"
         },
         {
           "command": "gridkitStudio.showJson",
@@ -883,6 +937,22 @@
         {
           "command": "gridkitStudio.playbackSpeed",
           "when": "gridkitStudio.hasSamples"
+        },
+        {
+          "command": "gridkitStudio.projectFlat",
+          "when": "activeCustomEditorId == gridkitStudio.network"
+        },
+        {
+          "command": "gridkitStudio.projectTilt",
+          "when": "activeCustomEditorId == gridkitStudio.network"
+        },
+        {
+          "command": "gridkitStudio.projectGlobe",
+          "when": "activeCustomEditorId == gridkitStudio.network"
+        },
+        {
+          "command": "gridkitStudio.toggleOrbit",
+          "when": "activeCustomEditorId == gridkitStudio.network"
         },
         {
           "command": "gridkitStudio.fitAll",

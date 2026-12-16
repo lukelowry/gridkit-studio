@@ -46,12 +46,50 @@ suite('Journeys', function () {
   })
   suiteTeardown(() => simpleDialog(undefined))
 
+  test('projection stays in the editor and follows its exported framing', async () => {
+    const { uri, network } = await bench.openCase('cases/ACTIVSg2000/ACTIVSg2000.case.json')
+    const configuration = () =>
+      vscode.workspace.getConfiguration('gridkitStudio', uri).get('network.projection')
+    const before = configuration()
+    const session = bench.studio.get(uri.toString())!
+    await bench.title('Globe')
+    await until(
+      () => network.evaluate<boolean>("gridkitStats().space.earth.projection === 'globe'"),
+      'earth shown as a globe',
+    )
+    await until(() => session.framing?.projection === 'globe', 'the globe framing reaches Export')
+    assert.equal(configuration(), before)
+    await vscode.commands.executeCommand('workbench.action.keepEditor')
+    await bench.open()
+    await vscode.commands.executeCommand('vscode.openWith', uri, 'gridkitStudio.network')
+    const restored = await bench.view('network', uri.toString())
+    await visible(restored, 'canvas[data-rendered=true]')
+    assert.equal(await restored.evaluate('gridkitStats().space.earth.projection'), 'globe')
+    await bench.title('Flat')
+    await until(() => session.framing?.projection === 'mercator', 'flat framing reaches Export')
+    await bench.reset()
+  })
+
   test('every view draws the case, and a bus picked in the Network is picked in all', async () => {
     const network = await bench.open()
+    assert.equal(await network.locator('[role=toolbar]').count(), 0)
+    await bench.title('Tilt')
+    await until(
+      () => network.evaluate<boolean>('gridkitSelection().camera.pitch > 0'),
+      'camera tilts',
+    )
+    await bench.title('Flat')
+    await until(
+      () => network.evaluate<boolean>('gridkitSelection().camera.pitch === 0'),
+      'camera flattens',
+    )
+    await bench.title('Toggle Orbit')
+    await until(() => network.evaluate<boolean>('gridkitSelection().orbit !== 0'), 'orbit starts')
+    await bench.title('Toggle Orbit')
+    await until(() => network.evaluate<boolean>('gridkitSelection().orbit === 0'), 'orbit stops')
     const table = await bench.show('case')
     await visible(table, 'tbody .cell')
-    // Click the bus nearest the center, away from the toolbar.
-    await vscode.commands.executeCommand('gridkitStudio.fitAll', bench.uri)
+    await bench.title('Fit All')
     await idle(network)
     const box = (await network.locator('canvas').boundingBox())!
     const ids = bench.source.buses.map(({ number }) => number)
@@ -197,7 +235,7 @@ suite('Journeys', function () {
     // A video keeps the Network's idle framing: its camera and canvas size.
     await idle(network)
     const framing = await network.evaluate<unknown>(
-      `({ camera: gridkitSelection().camera, size: [document.querySelector('canvas').clientWidth, document.querySelector('canvas').clientHeight] })`,
+      `({ camera: gridkitSelection().camera, projection:gridkitSelection().projection, orbit:gridkitSelection().orbit, size: [document.querySelector('canvas').clientWidth, document.querySelector('canvas').clientHeight] })`,
     )
     await until(
       () => JSON.stringify(bench.session.framing) === JSON.stringify(framing),

@@ -31,7 +31,10 @@ export interface ExportJob {
 
 /** The camera that fits what `framing`'s canvas showed into a `width` by `height` picture. Zoom is
  *  log₂ of pixels per unit, so scaling adds to it. */
-export function framed({ camera, size }: Framing, [width, height]: readonly [number, number]) {
+export function framed(
+  { camera, size }: Pick<Framing, 'camera' | 'size'>,
+  [width, height]: readonly [number, number],
+) {
   if (!('zoom' in camera)) return camera
   const scale = Math.min(width / size[0], height / size[1])
   return { ...camera, zoom: camera.zoom + Math.log2(scale) } satisfies Camera

@@ -10,6 +10,7 @@ import { errorOf, problemOf, superseded } from '../protocol/errors.js'
 import { commandId, isDocument, viewId } from '../protocol/ids.js'
 import {
   type ExportStatus,
+  type Framing,
   framingOf,
   type FromView,
   type Of,
@@ -22,21 +23,16 @@ import {
 } from '../protocol/messages.js'
 import { isField, monitorWith } from '../protocol/monitors.js'
 import { type Answerer, answerer, type Handlers } from '../protocol/rpc.js'
-import { type DisplaySettings, isExportKey, validateSettings } from '../protocol/settings.js'
+import { isExportKey, validateSettings } from '../protocol/settings.js'
 import { changes } from '../protocol/state.js'
 import type { Studio } from '../workspace/studio.js'
 import { ExportFiles } from './exports.js'
 import { packed } from './packed.js'
-import { setDisplay } from './settings.js'
+import { setExportSetting } from './settings.js'
 
 /** The views driven by a clock, including an export, which plays at its own speed. */
 const CLOCKED: ReadonlySet<ViewKind> = new Set(['network', 'monitor', 'export'])
 const PANELS = ['case', 'monitor', 'export'] as const
-/** The settings each view may change: the Network's title bar buttons and the Export view's form. */
-const CHANGES: Partial<Record<ViewKind, (key: string) => boolean>> = {
-  network: (key) => ['network.projection', 'network.tilt', 'network.orbit'].includes(key),
-  export: isExportKey,
-}
 
 /** A panel's description: the case name, then the panel's own details. */
 function describe(studio: Studio, kind: ViewKind, uri: string): string {
@@ -112,6 +108,7 @@ class View {
   #of: Of
   /** The state last sent to the page; parts are compared by identity. */
   #sent: ViewState = {}
+  #framing?: Framing
   /** Whether this generation's first state was sent; it tells the page its generation. */
   #stated = false
   /** Results the page shared for its own use, as an export does while reading them. */
@@ -169,7 +166,10 @@ class View {
           if (this.#visible) {
             // Bringing a canvas to the front makes its case the active case.
             const { uri } = this.#of
-            if ('active' in panel && panel.active && uri && isDocument(uri)) studio.activate(uri)
+            if ('active' in panel && panel.active && uri && isDocument(uri)) {
+              const session = studio.activate(uri)
+              if (this.#framing) session.setFraming(this.#framing)
+            }
             void this.update().then(() => this.tick(), report)
           } else if (hidden === 'destroyed') {
             // The webview and its requests are gone; the replacement sends 'ready'.
@@ -327,16 +327,23 @@ class View {
         return this.studio.files.reveal(uri, message.element)
       case 'framing': {
         const framing = framingOf(message.framing)
-        if (framing && this.kind === 'network') session?.setFraming(framing)
+        if (framing && this.kind === 'network' && session) {
+          if (this.#active || session.framing === this.#framing) session.setFraming(framing)
+          this.#framing = framing
+        }
         return
       }
-      case 'display': {
-        const allowed = CHANGES[this.kind]
-        if (!allowed || !uri) return
-        const values = validateSettings(message.values)
-        if (Object.keys(values).some((key) => !allowed(key))) return
-        for (const key of Object.keys(values) as (keyof DisplaySettings)[])
-          await setDisplay(vscode.Uri.parse(uri), key, values[key]!)
+      case 'exportSetting': {
+        if (
+          this.kind !== 'export' ||
+          !uri ||
+          typeof message.key !== 'string' ||
+          !isExportKey(message.key)
+        )
+          return
+        const { key, value } = message
+        validateSettings({ [key]: value })
+        await setExportSetting(vscode.Uri.parse(uri), key, value)
         return
       }
       case 'transport': {
@@ -531,14 +538,13 @@ export function registerViews(studio: Studio) {
       return { uri, dispose: () => studio.release(key, 'document') }
     },
     resolveCustomEditor(document, panel) {
-      // The Network keeps its webview while hidden, so showing it again is free.
-      new View(studio, panel, 'network', 'idle', { uri: document.uri.toString() })
+      // The worker retains the case. Let VS Code release a hidden editor's GPU and callbacks.
+      new View(studio, panel, 'network', 'destroyed', { uri: document.uri.toString() })
     },
   }
   const subscriptions: vscode.Disposable[] = [
     vscode.window.registerCustomEditorProvider(viewId('network'), network, {
       supportsMultipleEditorsPerDocument: true,
-      webviewOptions: { retainContextWhenHidden: true },
     }),
   ]
   for (const kind of PANELS) {

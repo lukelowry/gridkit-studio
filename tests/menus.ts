@@ -6,7 +6,12 @@ export type Keys = Readonly<Record<string, unknown>>
 export interface Manifest {
   contributes: {
     commands: readonly { command: string; title: string; enablement?: string }[]
-    menus: Readonly<Record<string, readonly { command: string; when?: string; group?: string }[]>>
+    menus: Readonly<
+      Record<
+        string,
+        readonly (({ command: string } | { submenu: string }) & { when?: string; group?: string })[]
+      >
+    >
   }
 }
 
@@ -131,11 +136,17 @@ export class Menus {
   offered(place: string, keys: Keys): Offered[] {
     return (this.manifest.contributes.menus[place] ?? [])
       .filter((entry) => evaluateWhen(entry.when, keys))
-      .map((entry) => ({
-        command: entry.command,
-        title: this.title(entry.command),
-        ...(entry.group && { group: entry.group }),
-      }))
+      .flatMap((entry): Offered[] =>
+        'submenu' in entry
+          ? this.offered(entry.submenu, keys)
+          : [
+              {
+                command: entry.command,
+                title: this.title(entry.command),
+                ...(entry.group && { group: entry.group }),
+              },
+            ],
+      )
   }
   /** The one entry in `place` whose title starts with `title`; otherwise throws, listing all. */
   find(place: string, title: string, keys: Keys): Offered {

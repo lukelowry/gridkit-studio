@@ -13,6 +13,7 @@ import { loadNative } from '../../workers/native.js'
 import { type Layout, readResults } from './decode.js'
 import { ResultsFile } from './file.js'
 import type { Writer } from './follow.js'
+import { Recording } from './recording.js'
 import { Store, Stores } from './store.js'
 
 const signal = AbortSignal.any([])
@@ -66,6 +67,49 @@ function following(file: ResultsFile, progress = () => {}) {
 }
 const exact = (file: ResultsFile, at: number, id = 1, field = 'Vm') =>
   file.sample({ results: 'test', table: 'Bus', field, id, at }, signal)
+
+function busRecording(rows: number) {
+  const ids = Array.from({ length: rows }, (_, i) => i + 1)
+  return new Recording(directory, 'Bus', 'Vm', ids, async (first, limit) => ({
+    first,
+    at: Float64Array.from({ length: limit - first }, (_, i) => (first + i) / 240),
+    values: new Float64Array(rows * (limit - first)).fill(1.1),
+  }))
+}
+
+describe('live recordings', () => {
+  it('keeps a live reader within its budget when another reader checkpoints between batches', async () => {
+    const source = busRecording(2000)
+    const root = 'https://tiles.invalid/'
+    try {
+      await source.sync(250, false, undefined, signal)
+      using reader = await Tiles.live('network', root + 'live.json', {
+        fetch: (url) => source.read(url.slice(root.length), signal),
+      })
+      for (let end = 500; end <= 2500; end += 250) {
+        const { recording, seq } = reader.cursor
+        const updates = await source.sync(end, false, { recording, seq: String(seq) }, signal)
+        if (!Array.isArray(updates)) throw Error('Expected live updates')
+        for (const update of updates) await reader.apply(unpack(update))
+        expect(reader.cursor.seq).toBe(seq + 1n)
+        // Force pending archive writes to finish while the first reader is idle.
+        expect(await source.sync(end, false, undefined, signal)).toBe('checkpoint')
+      }
+    } finally {
+      await source.destroy()
+    }
+  })
+
+  it('can record a field spanning 70,000 buses', async () => {
+    const source = busRecording(70_000)
+    try {
+      expect(await source.sync(1, false, undefined, signal)).toBe('checkpoint')
+      expect(await source.sync(2, true, undefined, signal)).toBe('archive')
+    } finally {
+      await source.destroy()
+    }
+  })
+})
 
 describe('indexed scientific results', () => {
   it('learns the CSV layout once across segments', async () => {

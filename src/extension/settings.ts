@@ -7,7 +7,6 @@ import { PREFIX } from '../protocol/ids.js'
 import type { GridKit } from '../protocol/messages.js'
 import {
   defaults,
-  type DisplaySettings,
   exportDefaults,
   type ExportSettings,
   nearest,
@@ -52,10 +51,10 @@ export function cacheBytes(): number {
 }
 
 /** Sets `id` at the most specific level that defines it, else in user settings. */
-export async function setDisplay<K extends keyof DisplaySettings>(
+export async function setExportSetting<K extends keyof ExportSettings>(
   uri: vscode.Uri,
   id: K,
-  value: DisplaySettings[K],
+  value: ExportSettings[K],
 ): Promise<void> {
   const configuration = vscode.workspace.getConfiguration(PREFIX, uri)
   const set = configuration.inspect(id)

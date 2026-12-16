@@ -1,11 +1,11 @@
-<!-- The Network: the case on a latkit canvas, with projection and orbit controls. The canvas
-  view is destroyed while the page is hidden and reopens at its last camera. -->
+<!-- The Network fills the editor and restores its camera when shown again. -->
 <script lang="ts">
   import type { Camera, Scene, Source } from 'latkit'
   import { onMount } from 'svelte'
 
   import type { Entity } from '../../protocol/document.js'
-  import type { ViewState } from '../../protocol/messages.js'
+  import { type CameraCommand, isCameraCommand } from '../../protocol/ids.js'
+  import type { NetworkCamera, ViewState } from '../../protocol/messages.js'
   import { reader, TILTED } from '../../protocol/settings.js'
   import type { CanvasView } from '../../rendering/canvas.js'
   import { bindInteractions } from '../../rendering/interactions.js'
@@ -26,19 +26,8 @@
   import { bridge } from '../bridge.js'
   import { imageOptions, saveImage, viewShot } from '../export/image.js'
   import { contextOf, nativeMenu } from '../menu.js'
-  import Icon from '../ui/Icon.svelte'
 
-  const PROJECTIONS = [
-    ['Flat', 'projection-flat'],
-    ['Tilt', 'projection-tilt'],
-    ['Globe', 'projection-globe'],
-  ] as const
-  type Projection = (typeof PROJECTIONS)[number][0]
-
-  interface CaseCamera {
-    readonly uri?: string
-    readonly camera?: Camera
-  }
+  type CaseCamera = NetworkCamera & { readonly uri: string }
 
   const mark = (name: string) => {
     if (!performance.getEntriesByName(name).length) performance.mark(name)
@@ -90,7 +79,10 @@
       obsolete = true
     }
   })
-  let previousCamera = $state.raw<CaseCamera>()
+  let camera = $state.raw<Camera>()
+  let projection = $state<NetworkCamera['projection']>('mercator')
+  let orbit = 0
+  let pitch = 0
 
   let closed = false
   let framingTimer: ReturnType<typeof setTimeout> | undefined
@@ -107,14 +99,6 @@
   const recorded = $derived(!!results?.frames)
   const selection = $derived(viewState.networkSelection)
   const geographic = $derived(!!loadedCase?.summary.definition.drawing.geographic)
-  const tilt = $derived(settings.get('network.tilt'))
-  const projection = $derived<Projection>(
-    geographic && settings.get('network.projection') === 'globe'
-      ? 'Globe'
-      : tilt > 0
-        ? 'Tilt'
-        : 'Flat',
-  )
   // Read once per toggle: a time that changed on every rebuild would redraw the scene every time.
   const daylightOn = $derived(settings.get('map.daylight'))
   const daylight = $derived(daylightOf(daylightOn))
@@ -127,14 +111,19 @@
   const mappedOutputs = $derived.by(
     () => (ranges = recordedFields(sampled, sampled.length ? results : undefined, ranges)),
   )
+  const display = $derived.by(() => {
+    const labels = loadedCase?.labels ?? settings.get('network.labels')
+    if (
+      labels === settings.get('network.labels') &&
+      projection === settings.get('network.projection')
+    )
+      return settings
+    return reader({ ...preferences, 'network.labels': labels, 'network.projection': projection })
+  })
   const scene = $derived.by((): Scene | undefined => {
     void page.themeVersion
     if (!loadedCase) return undefined
-    const { data, summary, mappings, labels } = loadedCase
-    const display =
-      labels === settings.get('network.labels')
-        ? settings
-        : reader({ ...preferences, 'network.labels': labels })
+    const { data, summary, mappings } = loadedCase
     return sceneOf(data, summary.definition, display, networkLook(settings), {
       mappings,
       outputs: mappedOutputs,
@@ -150,36 +139,80 @@
   const sources = $derived.by((): Source[] => {
     return loadedCase ? [loadedCase.data, ...background.sources, ...tiles] : []
   })
-  /** The camera a new view opens at: the last view's, else the one saved for this case. Without
-   *  either, the view fits the whole case. */
-  const camera = $derived.by(() => {
-    const saved = previousCamera ?? bridge.state<CaseCamera>({})
-    return saved.uri === viewState.uri ? saved.camera : undefined
-  })
+  function setOrbit(speed: number) {
+    orbit = speed
+    if (canvasView) canvasView.view.orbit = speed
+  }
 
-  /** At most every 200 ms: saves the camera to reopen at, and sends the framing so exports match
-   *  what the user saw. A hidden canvas reports nothing. */
+  function setPitch(next: number) {
+    pitch = next
+    if (canvasView) canvasView.view.camera = { pitch }
+    else if (camera && 'pitch' in camera) camera = { ...camera, pitch }
+  }
+
+  // Camera commands are local to this editor. An explicit Settings change still takes effect.
+  function configure(previous: ViewState) {
+    if (previous.uri !== viewState.uri) {
+      const saved = bridge.state<CaseCamera | undefined>(undefined)
+      const restore = saved && saved.uri === viewState.uri ? saved : undefined
+      camera = restore?.camera
+      projection = restore?.projection ?? settings.get('network.projection')
+      orbit = restore?.orbit ?? settings.get('network.orbit')
+      pitch = settings.get('network.tilt')
+      return
+    }
+    if (previous.settings === viewState.settings) return
+    const prior = reader(previous.settings)
+    if (prior.get('network.projection') !== settings.get('network.projection'))
+      projection = settings.get('network.projection')
+    if (prior.get('network.tilt') !== settings.get('network.tilt'))
+      setPitch(settings.get('network.tilt'))
+    if (prior.get('network.orbit') !== settings.get('network.orbit'))
+      setOrbit(settings.get('network.orbit'))
+    scheduleFraming()
+  }
+
+  function move(command: CameraCommand) {
+    if (command === 'toggleOrbit') {
+      setOrbit(orbit ? 0 : settings.get('network.orbit') || 8)
+    } else {
+      if (command === 'projectGlobe' && !viewState.summary?.definition.drawing.geographic) return
+      projection = command === 'projectGlobe' ? 'globe' : 'mercator'
+      setPitch(command === 'projectTilt' ? TILTED : 0)
+    }
+    publishFraming()
+  }
+
+  function publishFraming() {
+    clearTimeout(framingTimer)
+    framingTimer = undefined
+    if (!canvasView || !viewState.uri) return
+    const { view, canvas } = canvasView
+    const size = [canvas.clientWidth, canvas.clientHeight] as const
+    if (!size[0] || !size[1]) return
+    const current = { camera: view.camera, projection, orbit }
+    bridge.save({ uri: viewState.uri, ...current } satisfies CaseCamera)
+    bridge.send({ kind: 'framing', framing: { ...current, size } })
+  }
+
   function scheduleFraming() {
     if (framingTimer) return
-    framingTimer = setTimeout(() => {
-      framingTimer = undefined
-      if (!canvasView) return
-      const { view, canvas } = canvasView
-      const size = [canvas.clientWidth, canvas.clientHeight]
-      if (!size[0] || !size[1]) return
-      const { camera } = view
-      bridge.save({ uri: viewState.uri, camera } satisfies CaseCamera)
-      bridge.send({ kind: 'framing', framing: { camera, size } })
-    }, 200)
+    framingTimer = setTimeout(publishFraming, 200)
+  }
+
+  function fit(opened: CanvasView) {
+    if (loadedCase) opened.fit(caseFit(loadedCase.data, loadedCase.summary.definition.drawing))
   }
 
   /** Fits a new view to the whole case unless it opened at a saved camera. */
   function ready(opened: CanvasView) {
     const { view, canvas } = opened
     const uri = viewState.uri
-    if (!camera && loadedCase)
-      opened.fit(caseFit(loadedCase.data, loadedCase.summary.definition.drawing))
-    previousCamera = undefined
+    view.orbit = orbit
+    if (!camera) {
+      view.camera = { pitch }
+      fit(opened)
+    }
     shownSelection = ''
     selectedHere = ''
     canvasView = opened
@@ -200,7 +233,10 @@
       if (canvasView === opened) resizing.observe(canvas)
     })
     return () => {
-      previousCamera = { uri, camera: view.camera }
+      if (uri === viewState.uri) {
+        publishFraming()
+        camera = view.camera
+      }
       stop()
       detach()
       resizing.disconnect()
@@ -236,13 +272,6 @@
     // Let the fitted case draw before adding the geographic backdrop.
     if (!busy) void loadBackground()
   })
-  $effect(() => {
-    if (canvasView) canvasView.view.orbit = settings.get('network.orbit')
-  })
-  // Setting only the pitch keeps any pending fit.
-  $effect(() => {
-    if (canvasView) canvasView.view.camera = { pitch: tilt }
-  })
   // Show the selection, and frame it unless it was picked in this view.
   $effect(() => {
     if (!canvasView || !loadedCase) return
@@ -266,6 +295,7 @@
       if (message.kind === 'state') {
         const previous = viewState
         viewState = message.state
+        configure(previous)
         if (previous.uri !== viewState.uri) {
           loadedCase = undefined
           cases.clear()
@@ -290,6 +320,17 @@
             .prepare(next, viewState.mappings, labels)
             .then((prepared) => {
               if (!prepared || closed || viewState.stale) return
+              const current = canvasView?.view.camera ?? camera
+              const flat = current && 'pitch' in current ? current.pitch === 0 : pitch === 0
+              if (
+                loadedCase &&
+                !loadedCase.mappings.vertexHeight &&
+                prepared.mappings.vertexHeight &&
+                flat
+              ) {
+                setPitch(TILTED)
+                scheduleFraming()
+              }
               loadedCase = prepared
               mark('canvas:data')
             })
@@ -302,8 +343,8 @@
         }
       } else if (message.kind === 'action') {
         if (message.command === 'reloadView') void page.open()
-        else if (message.command === 'fitAll' && canvasView && loadedCase)
-          canvasView.fit(caseFit(loadedCase.data, loadedCase.summary.definition.drawing))
+        else if (message.command === 'fitAll' && canvasView) fit(canvasView)
+        else if (isCameraCommand(message.command)) move(message.command)
         else if (message.command === 'exportImage' && canvasView && loadedCase && viewState.uri) {
           const [exported, uri, name] = [canvasView, viewState.uri, loadedCase.summary.name]
           const options = imageOptions(viewState.exportSettings)
@@ -366,6 +407,8 @@
           group.ids.map((id) => ({ table: group.table, id })),
         ),
         camera: canvasView.view.camera,
+        projection,
+        orbit,
       }
     hooks.gridkitSample = async (field, bus) => {
       const opened = canvasView
@@ -424,38 +467,4 @@
       <p class="c-empty__text">Loading case…</p>
     </div>
   {/if}
-  <div class="toolbar" data-testid="view-toolbar" role="toolbar" aria-label="Network display">
-    {#each PROJECTIONS as [label, glyph] (label)}
-      <button
-        class="c-icon-btn"
-        aria-label={label}
-        title={label}
-        aria-pressed={label === projection}
-        disabled={label === 'Globe' && !geographic}
-        onclick={() =>
-          bridge.send({
-            kind: 'display',
-            values: {
-              'network.projection': label === 'Globe' ? 'globe' : 'mercator',
-              'network.tilt': label === 'Tilt' ? TILTED : 0,
-            },
-          })}
-      >
-        <Icon name={glyph} />
-      </button>
-    {/each}
-    <button
-      class="c-icon-btn"
-      aria-label="Orbit"
-      title="Orbit"
-      aria-pressed={settings.get('network.orbit') !== 0}
-      onclick={() =>
-        bridge.send({
-          kind: 'display',
-          values: { 'network.orbit': settings.get('network.orbit') ? 0 : 8 },
-        })}
-    >
-      <Icon name="orbit" />
-    </button>
-  </div>
 </main>

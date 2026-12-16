@@ -244,8 +244,7 @@ export async function run() {
       })
       await measure('labels', (i) => settings.update('network.labels', i % 2 === 1, global))
       await settings.update('network.labels', true, global)
-      // The map draws only under a geographic case, the one kind Globe is enabled for.
-      if (await network.getByRole('button', { name: 'Globe', exact: true }).isEnabled()) {
+      if (summary().definition.drawing.geographic) {
         await measure('map', (i) =>
           settings.update('map.basemap', i % 2 === 1 ? 'naturalEarth' : 'none', global),
         )

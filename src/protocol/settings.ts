@@ -132,7 +132,7 @@ const MOTION = [
   ['full', 'Full'],
   ['reduced', 'Reduced'],
 ] as const
-/** The tilt set by the Network's Tilt button, and when a height is mapped on a flat Network. */
+/** Pitch for the Tilt command and newly mapped heights. */
 export const TILTED = 45
 /** The minimum edge width in CSS pixels. latkit writes depth only where a line covers whole pixels,
  *  so a thinner line hides nothing behind it, and where many cross the most common color wins
@@ -276,7 +276,7 @@ type ViewKey = Extract<DisplayKey, `${'network' | 'map' | 'monitor'}.${string}`>
 type ExportKey = Extract<DisplayKey, `export.${string}`>
 export type ViewSettings = Pick<Settings, ViewKey>
 export type ExportSettings = Pick<Settings, ExportKey>
-export type DisplaySettings = Pick<Settings, DisplayKey>
+type DisplaySettings = Pick<Settings, DisplayKey>
 export interface SettingsReader {
   get<K extends ViewKey>(key: K): ViewSettings[K]
 }

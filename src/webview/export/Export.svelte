@@ -90,7 +90,7 @@
       return
     }
     style = { ...style, [key]: coerced }
-    bridge.send({ kind: 'display', values: { [key]: coerced } })
+    bridge.send({ kind: 'exportSetting', key, value: coerced })
   }
   function toggle(view: VideoView, on: boolean) {
     choose({

@@ -1,4 +1,4 @@
-/* A canvas filling its host, with a loading fallback and the Network's toolbar. */
+/* A canvas filling its host, with a loading fallback. */
 .canvas-host {
   position: relative;
   inline-size: 100%;
@@ -13,18 +13,4 @@
 .canvas-host__fallback {
   position: absolute;
   inset: 0;
-}
-
-.toolbar {
-  position: absolute;
-  z-index: 1;
-  inset-block-start: var(--spacing-sm);
-  inset-inline-end: var(--spacing-sm);
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2xs);
-  padding: var(--spacing-2xs);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface-1);
 }

@@ -55,6 +55,30 @@ describe('the manifest', () => {
       for (const key of contextKeysIn(when)) expect(known, `${key} in "${when}"`).toContain(key)
     }
   })
+  it('groups the camera controls under More Actions for the Network editor only', async () => {
+    const manifest = JSON.parse(await readFile('package.json', 'utf8'))
+    const menus = new Menus(manifest)
+    const keys = { activeCustomEditorId: viewId('network'), [contextKey('caseReady')]: true }
+    expect(manifest.contributes.submenus).toContainEqual({
+      id: 'gridkitStudio.projection',
+      label: 'Projection',
+    })
+    expect(manifest.contributes.menus['editor/title']).toContainEqual(
+      expect.objectContaining({ submenu: 'gridkitStudio.projection', group: '0_camera@1' }),
+    )
+    expect(menus.offered('editor/title', {})).toEqual([])
+    for (const label of ['Flat', 'Tilt', 'Globe', 'Toggle Orbit', 'Fit All']) {
+      const action = menus.find('editor/title', label, keys)
+      expect(action.group).not.toMatch(/^(navigation|1_run)(@|$)/)
+    }
+    expect(menus.enabled(commandId('projectGlobe'), keys)).toBe(false)
+    expect(
+      menus.enabled(commandId('projectGlobe'), { ...keys, [contextKey('geographic')]: true }),
+    ).toBe(true)
+    for (const label of ['Network Mappings', 'Network Scales'])
+      expect(menus.find('editor/title', label, keys).group).toMatch(/^navigation@/)
+  })
+
   it('offers Split on a monitor not shown, and Unsplit on one shown beside others', () => {
     const [vm, va] = [
       { table: 'Bus', field: 'Vm' },

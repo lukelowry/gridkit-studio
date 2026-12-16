@@ -4,19 +4,12 @@ import { Data, Expr, reference } from 'latkit'
 import { beforeAll, expect, it } from 'vitest'
 
 import { catalog, definitionsOf } from '../library/gridkit/definition.js'
+import { LAYOUT_GAP } from '../protocol/document.js'
 import { defaults, EDGE_WIDTH, reader } from '../protocol/settings.js'
 import { loadNative } from '../workers/native.js'
-import type { Background } from './maps.js'
-import {
-  captionScene,
-  caseFit,
-  networkScene,
-  plotScene,
-  sampledFields,
-  sceneFields,
-  stylesOf,
-} from './scenes.js'
-import { caseSpan, GAP } from './span.js'
+import type { Background } from './network/geography.js'
+import { caseFit, networkScene, sampledFields, sceneFields, stylesOf } from './network/scene.js'
+import { captionScene, plotScene } from './scenes.js'
 
 /** Every class of the bundled catalog, as a case of each would define it. */
 const definition = definitionsOf([...catalog.shapes.values()])
@@ -30,7 +23,7 @@ it('builds native scenes and projects only mark fields with separate sampled sou
   using data = new Data('case')
   const settings = reader()
   const network = networkScene(data, definition.drawing, settings, LOOK, [])
-  expect(network.layout).toEqual({ stress: { gap: GAP } })
+  expect(network.layout).toEqual({ stress: { gap: LAYOUT_GAP } })
   // The wheel's default leaves every input to latkit. Only the space limits the camera, so a
   // view moves alike whether it fitted the case or opened at a saved camera.
   expect(network.controls).toEqual(
@@ -141,7 +134,12 @@ it('captions an export with the case name and the time, over no marks or grid', 
 it("frames whole case tables, and raises the highest mapped value a share of the case's span", () => {
   const vertices = [{ table: 'Bus', position: ['x', 'y'] as [string, string] }]
   const edges = [{ table: 'Line', ends: ['from', 'to'] as [string, string] }]
-  const drawing = (geographic: boolean) => ({ geographic, vertices, edges })
+  const drawing = (geographic: boolean) => ({
+    geographic,
+    vertices,
+    edges,
+    metrics: { placed: geographic, extent: geographic ? 5 : 100, spacing: 0 },
+  })
   /** The heights of the lowest and highest of `v`, raised a fifth of the span. */
   const raised = (data: Data, geographic: boolean) => {
     const scene = networkScene(data, drawing(geographic), reader({ 'network.height': 0.2 }), LOOK, [
@@ -161,17 +159,45 @@ it("frames whole case tables, and raises the highest mapped value a share of the
   })
   const [ground, top] = raised(earth, true)
   expect(ground).toBe(0)
-  expect(top).toBeCloseTo(0.2 * caseSpan(earth, drawing(true)))
-  expect(caseSpan(earth, drawing(true))).toBeCloseTo(5, 2)
-  // On a plane, five buses in a row, an island of one beside them: four links across the longest.
-  using plane = new Data('plane')
-    .replace('Bus', [1, 2, 3, 4, 5, 6], { v: [0, 0, 0, 0, 0, 10] })
-    .replace('Line', [1, 2, 3, 4], {
-      from: reference('Bus', [1, 2, 3, 4]),
-      to: reference('Bus', [2, 3, 4, 5]),
-    })
-  expect(caseSpan(plane, drawing(false))).toBe(4 * GAP)
-  expect(raised(plane, false)[1]).toBeCloseTo(0.2 * 4 * GAP)
+  expect(top).toBeCloseTo(1)
+  expect(raised(earth, false)[1]).toBeCloseTo(20)
+})
+
+it('keeps voltage priority when partition colors are mapped, with one selectable bus layer', () => {
+  using data = new Data('case')
+    .replace('Bus', [1, 2, 3], { 'params.kv': [69, 345, 500], partition: [1, 1, 0] })
+    .replace('Line', [1, 2], { from: reference('Bus', [1, 2]), to: reference('Bus', [2, 3]) })
+  const drawing = {
+    geographic: true,
+    vertices: [{ table: 'Bus', position: ['x', 'y'] as [string, string] }],
+    edges: [{ table: 'Line', target: 'Bus', ends: ['from', 'to'] as [string, string] }],
+    metrics: {
+      placed: true,
+      extent: 5,
+      spacing: 0.08,
+      voltage: { low: 69, high: 500, foreground: 345 },
+    },
+  }
+  const scene = networkScene(data, drawing, reader(), LOOK, [
+    {
+      table: 'Bus',
+      field: 'partition',
+      option: 'color',
+      placement: 'vertex',
+      categories: ['A', 'B'],
+    },
+  ])
+  expect(scene.layout).toBe('none')
+  expect(scene.marks!.map((mark) => mark.name)).toEqual(['Bus', 'Line', 'Bus.foreground'])
+  const [bus, edge, top] = scene.marks!
+  expect(top).toMatchObject({ pick: false, select: false, label: null, legend: null })
+  expect(top!.color).toBe(bus!.color)
+  expect(bus).toMatchObject({ radius: { units: 0.02 } })
+  const priority = (edge as { priority: Expr }).priority
+  expect(data.query({ of: 'Line', select: { priority } }).fields.priority).toEqual(
+    Float64Array.of(345, 500),
+  )
+  expect(sceneFields({ ...definition, drawing })[0]?.fields).toContain('params.kv')
 })
 
 it('draws the map in its colors, then branches, then buses, and credits the map', () => {

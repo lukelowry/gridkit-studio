@@ -54,7 +54,13 @@
   const filter = $derived(table.filter ?? '')
   const equal = $derived(table.equal)
   const order = $derived(table.order)
-  let offset = $state(0)
+  let offset = 0
+  let requestNumber = $state(0)
+  let lastFilter = ''
+  function requestPage(next: number) {
+    offset = next
+    requestNumber++
+  }
   let total = $state(0)
   let reportedTotal: number | undefined
   let viewport = $state(0)
@@ -192,7 +198,7 @@
     )
     if (nextRow < page.offset || nextRow >= page.offset + page.rows.length) {
       pendingFocus = { row: nextRow, column: nextColumn }
-      offset = Math.max(0, nextRow - 10)
+      requestPage(Math.max(0, nextRow - 10))
       scroll.scrollTop = nextRow * ROW_HEIGHT
       return
     }
@@ -200,10 +206,10 @@
   }
   async function load() {
     controller?.abort()
-    if (!summary || stale) return
+    if (!summary || stale || !type) return
     const request = (controller = new AbortController())
     const current = ++generation
-    const at = offset
+    const anchorId = revealing
     // Request rows of the revision shown now, whatever is shown by the time they arrive.
     const revision = revisionOf(summary)
     loading = true
@@ -211,22 +217,34 @@
       const query: TableRequest = {
         table: type,
         fields,
-        offset: at,
+        offset,
+        anchor: anchorId,
         limit,
         ...(filter ? { search: filter } : {}),
         ...(equal ? { equal } : {}),
         ...(order ? { order } : {}),
       }
       const result = await bridge.request('page', { revision, request: query }, request.signal)
-      if (generation !== current) return
+      if (generation !== current || request.signal.aborted) return
+      if (anchorId !== undefined && !result.anchored && (filter || equal)) {
+        change({ filter: undefined, equal: undefined })
+        return
+      }
+      offset = result.offset
+      if (result.anchored === false) revealing = undefined
       page = { offset: result.offset, rows: rowsOf(result) }
       total = result.total
       answered = true
       // The view's title shows the filtered row count.
       if (total !== reportedTotal) bridge.send({ kind: 'rows', total: (reportedTotal = total) })
       await tick()
+      if (generation !== current || request.signal.aborted) return
       measure()
-      if (pendingFocus && pendingFocus.row >= at && pendingFocus.row < at + page.rows.length) {
+      if (
+        pendingFocus &&
+        pendingFocus.row >= page.offset &&
+        pendingFocus.row < page.offset + page.rows.length
+      ) {
         focusCell(pendingFocus.row, pendingFocus.column)
         pendingFocus = undefined
       }
@@ -252,17 +270,20 @@
     void version
     void stale
     void type
-    void offset
+    void requestNumber
     void limit
     void fields
     void filter
     void equal
     void order
-    const timer = setTimeout(() => {
-      void load()
-    }, 60)
+    const typing = filter !== lastFilter && filter !== '' && revealing === undefined
+    lastFilter = filter
+    const run = () => void load()
+    const timer = typing ? setTimeout(run, 60) : undefined
+    const frame = typing ? undefined : requestAnimationFrame(run)
     return () => {
       clearTimeout(timer)
+      if (frame !== undefined) cancelAnimationFrame(frame)
       controller?.abort()
     }
   })
@@ -298,46 +319,16 @@
     revealing = undefined
     return true
   }
-  /** Shows the selected element's row: switches to its type and scrolls to the row once its page
-   *  loads. Clears the filters only when they hide the row. */
-  async function reveal(entity: Entity) {
-    const { id, table: nextType } = entity
-    const uri = viewState.uri
-    revealing = id
-    if (nextType !== type) change({ type: nextType })
-    await tick()
-    if (scrollToSelected()) return
-    try {
-      if (!summary) return
-      const revision = revisionOf(summary)
-      const locate = (filtered: boolean) =>
-        bridge.request('page', {
-          revision,
-          request: {
-            table: nextType,
-            fields: [],
-            offset: 0,
-            limit: 1,
-            anchor: id,
-            ...(filtered && filter ? { search: filter } : {}),
-            ...(filtered && equal ? { equal } : {}),
-            ...(order ? { order } : {}),
-          },
-        })
-      let result = await locate(true)
-      if (!result.anchored && (filter || equal)) {
-        change({ filter: undefined, equal: undefined })
-        result = await locate(false)
-      }
-      if (
-        viewState.uri === uri &&
-        viewState.selection?.table === nextType &&
-        viewState.selection.id === id
-      )
-        offset = result.offset
-    } catch (reason) {
-      bridge.report(reason)
+  /** Reveal and read a page with one request. A row already in the DOM needs neither. */
+  function reveal(entity: Entity) {
+    revealing = entity.id
+    pendingFocus = undefined
+    if (entity.table === type && page.rows.some((row) => row.id === entity.id)) {
+      void tick().then(scrollToSelected)
+      return
     }
+    if (entity.table !== type) change({ type: entity.table })
+    requestPage(0)
   }
   onMount(() => {
     const stop = bridge.on((message) => {
@@ -351,6 +342,9 @@
         viewState = message.state
         if (otherCase) {
           controller?.abort()
+          revealing = undefined
+          selectedHere = undefined
+          offset = 0
           page = { offset: 0, rows: [] }
           total = 0
           answered = false
@@ -370,7 +364,8 @@
           viewState.summary &&
           !viewState.stale
         )
-          void reveal(viewState.selection!)
+          reveal(viewState.selection!)
+        else if (!selected || selected === selectedHere) revealing = undefined
         if (selected !== selectedHere) selectedHere = undefined
       }
     })
@@ -392,7 +387,7 @@
     bind:clientHeight={viewport}
     onscroll={() => {
       const next = Math.max(0, Math.floor(scroll.scrollTop / ROW_HEIGHT) - 10)
-      if (Math.abs(next - offset) >= 10) offset = next
+      if (revealing === undefined && Math.abs(next - offset) >= 10) requestPage(next)
     }}
   >
     <table aria-label={type + ' fields'} aria-rowcount={total + 1}>

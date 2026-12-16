@@ -42,6 +42,7 @@ const document: CaseColumns = {
       'Bus',
       {
         ids: [1, 2],
+        rowOf: (id: unknown) => [1, 2].indexOf(Number(id)),
         read: (name: string, offset: number, count: number) =>
           (name === 'v' ? Float64Array.of(Math.PI, 2) : ['North', 'South']).slice(
             offset,
@@ -49,7 +50,7 @@ const document: CaseColumns = {
           ),
       },
     ],
-    ['Device', { ids: ['a/b'], read: () => reference('Bus', [2]) }],
+    ['Device', { ids: ['a/b'], rowOf: () => 0, read: () => reference('Bus', [2]) }],
   ]),
 }
 
@@ -120,6 +121,7 @@ it('orders a text column itself, since a query sorts only numbers', async () => 
         'Bus',
         {
           ids,
+          rowOf: (id: unknown) => ids.indexOf(Number(id)),
           read: (name: string, offset: number, count: number) =>
             (name === 'v'
               ? Float64Array.of(1, 2, 3, 4, 5)
@@ -161,8 +163,15 @@ it('queries typed fields in empty tables', async () => {
   const empty: CaseColumns = {
     ...document,
     tables: new Map([
-      ['Bus', { ids: [], read: (name: string) => (name === 'v' ? new Float64Array() : []) }],
-      ['Device', { ids: [], read: () => reference('Bus', []) }],
+      [
+        'Bus',
+        {
+          ids: [],
+          rowOf: () => -1,
+          read: (name: string) => (name === 'v' ? new Float64Array() : []),
+        },
+      ],
+      ['Device', { ids: [], rowOf: () => -1, read: () => reference('Bus', []) }],
     ]),
   }
   const queries = new CaseQueries(empty)
@@ -204,6 +213,7 @@ const buses = (rows: number, note = ''): CaseColumns => ({
       'Bus',
       {
         ids: Array.from({ length: rows }, (_, row) => row),
+        rowOf: Number,
         read: (name: string, offset: number, count: number) =>
           name === 'v'
             ? Float64Array.from({ length: count }, (_, at) => -(offset + at))
@@ -213,6 +223,20 @@ const buses = (rows: number, note = ''): CaseColumns => ({
       },
     ],
   ]),
+})
+
+it('reads an unfiltered anchor directly without installing the table in latkit', async () => {
+  const queries = new CaseQueries(buses(100))
+  try {
+    const page = await queries.page(
+      { table: 'Bus', fields: ['note'], anchor: 77, offset: 0, limit: 2 },
+      signal,
+    )
+    expect(page.ids).toEqual([76, 77])
+    expect(queries.data.describe().tables).toHaveLength(0)
+  } finally {
+    queries.destroy()
+  }
 })
 
 it('shows an anchored page among the rows its request keeps, in its order', async () => {
@@ -288,6 +312,7 @@ it('reads a column whose first rows are empty, past one load step', async () => 
         'Bus',
         {
           ids: Array.from({ length: rows }, (_, row) => row),
+          rowOf: Number,
           read: (name: string, offset: number, count: number) =>
             name === 'v'
               ? Float64Array.from({ length: count }, (_, at) => -(offset + at))
@@ -363,10 +388,10 @@ it('sends a view each table whole, in few pages however many its rows', async ()
   using data = new Data('case')
   const selection = [{ table: 'Bus', fields: ['name'] }]
   const first = await caseRowsPage(document, selection, undefined, signal)
-  expect(first.next?.offset).toBe(4096)
-  expect(first.next?.count).toBeGreaterThan(first.next!.offset)
-  // Ids, then names, in far fewer pages than rows.
-  expect(await loadPages(data, document, selection)).toBeLessThan(10)
+  expect(first.next).toBeUndefined()
+  expect(await loadPages(data, document, selection)).toBe(1)
+  await loadPages(data, document, [{ table: 'Bus', fields: ['@studio.label'], extend: true }])
+  expect(data.get('Bus', 1, '@studio.label')).toBe('1')
   expect(data.query({ of: 'Bus' }).ids).toHaveLength(buses.length)
   expect(data.get('Bus', buses.length, 'name')).toBe('Bus ' + buses.length)
 })

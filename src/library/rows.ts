@@ -12,7 +12,7 @@ import { LABEL } from '../protocol/document.js'
 import type { CaseColumns } from './document.js'
 import { Turns } from './turns.js'
 
-/** Initial rows per case page and rows loaded per turn for a Case panel query. */
+/** Rows loaded per turn for a Case panel query. */
 const ROWS_PER_STEP = 4096
 
 /** The fraction of a page rows are sized to fill, leaving room for slightly larger rows. */
@@ -36,123 +36,96 @@ async function paged(
   }
 }
 
-const caseRowsKey = (document: CaseColumns, selection: readonly FieldSelection[]): string =>
-  document.key + ':' + JSON.stringify(selection)
-
-/** Validates the selection and adds reference target tables before any references are written. */
+/** Visit reference targets before their dependents, regardless of request order. */
 function included(document: CaseColumns, selection: readonly FieldSelection[]) {
-  const tables = new Map<string, readonly string[]>()
-  for (const { table, fields } of selection) {
+  const requested = new Map(selection.map((item) => [item.table, item]))
+  if (requested.size !== selection.length) throw new Error('Repeated table in projection.')
+  const ordered: FieldSelection[] = []
+  const seen = new Set<string>()
+  function visit(table: string) {
+    if (seen.has(table)) return
+    seen.add(table)
     const definition = document.definition.tables.find((item) => item.name === table)
     if (!definition || !document.tables.has(table)) throw new Error(`Unknown table: ${table}`)
-    if (tables.has(table)) throw new Error(`Repeated table: ${table}`)
+    const { fields, extend } = requested.get(table) ?? { fields: [] }
     for (const name of fields) {
-      const definitionField = definition.fields.find((item) => item.name === name)
-      if (!definitionField) throw new Error(`Unknown field “${name}” on ${table}.`)
-      if (definitionField.kind === 'sampled') throw new Error('Sampled fields belong to results.')
+      const field = definition.fields.find((item) => item.name === name)
+      if (!field) throw new Error(`Unknown field “${name}” on ${table}.`)
+      if (field.kind === 'sampled') throw new Error('Sampled fields belong to results.')
+      if (field.target) visit(field.target)
     }
-    tables.set(table, [...new Set(fields)])
+    if (!extend || fields.length) ordered.push({ table, fields: [...new Set(fields)], extend })
   }
-  for (const { table, fields } of selection) {
-    const definition = document.definition.tables.find((item) => item.name === table)!
-    for (const name of fields) {
-      const target = definition.fields.find((item) => item.name === name)?.target
-      if (target && !tables.has(target)) {
-        if (!document.tables.has(target)) throw new Error(`Missing reference table: ${target}`)
-        tables.set(target, [])
-      }
-    }
-  }
-  return [...tables]
+  for (const { table } of selection) visit(table)
+  return ordered
 }
 
-/** Stateless pages. Start each table and phase small, then size the next read from bytes per row. */
 export async function caseRowsPage(
   document: CaseColumns,
   selection: readonly FieldSelection[],
   cursor: CaseRowsCursor | undefined,
   signal: AbortSignal,
 ): Promise<CaseRowsPage> {
+  signal.throwIfAborted()
   const tables = included(document, selection)
-  let { phase, table: index, offset } = cursor ?? { phase: 'identities', table: 0, offset: 0 }
-  const suggested = cursor?.count
+  const { table: index, offset, count: suggested } = cursor ?? { table: 0, offset: 0 }
   if (
-    (phase !== 'identities' && phase !== 'fields') ||
     !Number.isSafeInteger(index) ||
     index < 0 ||
-    index > tables.length ||
+    index >= Math.max(1, tables.length) ||
     !Number.isSafeInteger(offset) ||
     offset < 0 ||
-    (suggested !== undefined && !(Number.isSafeInteger(suggested) && suggested >= 1))
+    (suggested !== undefined && (!Number.isSafeInteger(suggested) || suggested < 1))
   )
     throw new Error('Invalid rows cursor.')
-  const turns = new Turns(signal)
-  for (;;) {
-    await turns.step()
-    if (index === tables.length) {
-      if (phase === 'fields')
-        return { key: caseRowsKey(document, selection), bytes: new Patch('case').toBytes() }
-      phase = 'fields'
-      index = 0
-      offset = 0
-      continue
-    }
-    const [name, fields] = tables[index]!
-    const table = document.tables.get(name)!
-    if (offset > table.ids.length) throw new Error('Rows cursor exceeds its table.')
-    if (phase === 'fields' && fields.length === 0) {
-      index++
-      offset = 0
-      continue
-    }
-    if (table.ids.length === offset && offset !== 0)
-      throw new Error('Rows cursor is past its last row.')
-    const rows = table.ids.length - offset
-    const { bytes, count } = await paged(
-      rows,
-      offset > 0 && suggested !== undefined ? suggested : ROWS_PER_STEP,
-      (count) => {
-        const values: Record<string, Fields[string]> = {}
-        if (phase === 'fields') {
-          for (const name of fields) values[name] = table.read(name, offset, count)
-        }
-        const patch = new Patch('case')
-        return count === 0
-          ? patch.replace(name, [], values).toBytes()
-          : patch.set(name, table.ids.slice(offset, offset + count), values).toBytes()
-      },
-      turns,
-    )
-    offset += count
-    if (offset === table.ids.length) {
-      index++
-      offset = 0
-    }
-    // Advance over fieldless tables so completion requires no empty follow-up request.
-    if (index === tables.length && phase === 'identities') {
-      phase = 'fields'
-      index = 0
-    }
-    if (phase === 'fields') {
-      while (index < tables.length && tables[index]![1].length === 0) index++
-    }
+  const key = document.key
+  if (!tables.length) return { key, bytes: new Patch('case').toBytes() }
+  const { table: name, fields, extend } = tables[index]!
+  const table = document.tables.get(name)!
+  if (offset > 0 && offset >= table.ids.length) throw new Error('Rows cursor exceeds its table.')
+  const remaining = table.ids.length - offset
+  // The common numeric projection fits in one message per table. Bound speculative
+  // reads of variable-sized fields and use the measured byte size for subsequent pages.
+  const definition = document.definition.tables.find((item) => item.name === name)!
+  const variable = definition.fields.some(
+    (f) => fields.includes(f.name) && ['json', 'path', 'text'].includes(f.kind),
+  )
+  const limit = variable ? 16384 : 100000
+  const { bytes, count } = await paged(
+    remaining,
+    Math.min(suggested ?? limit, 100000),
+    (count) => {
+      const values: Record<string, Fields[string]> = {}
+      for (const field of fields) values[field] = table.read(field, offset, count)
+      const patch = new Patch('case')
+      const ids = table.ids.slice(offset, offset + count)
+      return extend || offset > 0
+        ? patch.set(name, ids, values).toBytes()
+        : patch.replace(name, ids, values).toBytes()
+    },
+    new Turns(signal),
+  )
+  if (count < remaining) {
     const nextCount = Math.max(
       1,
       Math.min(count * 2, Math.floor((count * FILL * PAGE_BYTES) / bytes.byteLength)),
     )
-    return {
-      key: caseRowsKey(document, selection),
-      bytes,
-      ...(index < tables.length
-        ? { next: { phase, table: index, offset, ...(offset > 0 && { count: nextCount }) } }
-        : {}),
-    }
+    return { key, bytes, next: { table: index, offset: offset + count, count: nextCount } }
   }
+  return index + 1 < tables.length
+    ? { key, bytes, next: { table: index + 1, offset: 0 } }
+    : { key, bytes }
 }
 
 /** Orders texts as a reader expects: letters without regard to case, and digits by their value, so
  *  `Bus 9` comes before `Bus 10`. */
 const TEXTS = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+
+function pageOffset(request: TableRequest, at: number | undefined) {
+  return at !== undefined && at >= 0
+    ? Math.max(0, at - Math.min(10, request.limit - 1))
+    : request.offset
+}
 
 /** A revision's query dataset, released with its cache entry. */
 export class CaseQueries {
@@ -163,28 +136,30 @@ export class CaseQueries {
   readonly #orders = new Map<string, Id[]>()
   #destroyed = false
 
-  constructor(private readonly document: CaseColumns) {
-    try {
-      for (const [name, table] of document.tables) {
-        this.data.replace(name, table.ids)
-        this.#loaded.set(name, new Set())
-      }
-    } catch (error) {
-      this.data.destroy()
-      throw error
+  constructor(private readonly document: CaseColumns) {}
+
+  #install(name: string) {
+    let loaded = this.#loaded.get(name)
+    if (!loaded) {
+      const table = this.document.tables.get(name)
+      if (!table) throw new Error(`Unknown table: ${name}`)
+      this.data.replace(name, table.ids)
+      this.#loaded.set(name, (loaded = new Set()))
     }
+    return loaded
   }
 
   async #ensure(tableName: string, fields: readonly string[], signal: AbortSignal): Promise<void> {
     const table = this.document.tables.get(tableName)
-    const loaded = this.#loaded.get(tableName)
+    const loaded = this.#install(tableName)
     const definition = this.document.definition.tables.find((item) => item.name === tableName)
-    if (!table || !loaded || !definition) throw new Error(`Unknown table: ${tableName}`)
+    if (!table || !definition) throw new Error(`Unknown table: ${tableName}`)
     const missing = [...new Set(fields)].filter((name) => !loaded.has(name))
     for (const name of missing) {
       const field = definition.fields.find((item) => item.name === name)
       if (!field || field.kind === 'sampled')
         throw new Error(`Field “${name}” on ${tableName} is not static.`)
+      if (field.target) this.#install(field.target)
     }
     if (!missing.length) return
     const turns = new Turns(signal)
@@ -245,6 +220,42 @@ export class CaseQueries {
     }
     const definition = this.document.definition.tables.find((item) => item.name === request.table)
     if (!definition) throw new Error(`Unknown table: ${request.table}`)
+    signal.throwIfAborted()
+    if (this.#destroyed) throw new Error('The query revision was released.')
+    // The ordinary Case grid is already in file order. Slice only the visible cells.
+    if (!request.ids && !request.order && !request.search && !request.equal) {
+      const table = this.document.tables.get(request.table)!
+      const at = request.anchor === undefined ? undefined : table.rowOf(request.anchor)
+      const offset = pageOffset(request, at)
+      const total = table.ids.length
+      const count = Math.max(0, Math.min(request.limit, total - offset))
+      const fields: TablePage['fields'] = {}
+      for (const name of request.fields) {
+        const spec = definition.fields.find((field) => field.name === name)
+        if (!spec || spec.kind === 'sampled')
+          throw new Error(`Field “${name}” on ${request.table} is not static.`)
+        const values = table.read(name, Math.min(offset, total), count)
+        if ('ids' in values) {
+          const ids =
+            'count' in values.ids
+              ? Array.from({ length: values.ids.count }, (_, i) => i)
+              : [...values.ids]
+          fields[name] = { reference: values.reference, ids }
+        } else {
+          // QueryResult types its geometry arrays as mutable. Case reads own these slices.
+          fields[name] =
+            values instanceof Float64Array ? values : ([...values] as TablePage['fields'][string])
+        }
+      }
+      return {
+        table: request.table,
+        ids: table.ids.slice(offset, offset + count),
+        total,
+        fields,
+        offset,
+        ...(at !== undefined && { anchored: at >= 0 }),
+      }
+    }
     await this.#ensure(
       request.table,
       [
@@ -276,7 +287,7 @@ export class CaseQueries {
       order && definition.fields.find((item) => item.name === order.field)?.kind === 'text'
         ? this.#ordered(request.table, order)
         : undefined
-    const asked = request.ids && new Set(request.ids)
+    const asked = byText && request.ids && new Set(request.ids)
     const kept: Query = {
       of: request.table,
       ...(byText
@@ -293,7 +304,7 @@ export class CaseQueries {
       request.anchor === undefined
         ? undefined
         : this.data.query({ ...kept, select: {} }).ids.indexOf(request.anchor)
-    const offset = at !== undefined && at >= 0 ? Math.max(0, at - 10) : request.offset
+    const offset = pageOffset(request, at)
     const result = this.data.query({
       ...kept,
       offset,

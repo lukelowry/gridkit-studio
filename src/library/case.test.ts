@@ -55,6 +55,7 @@ describe('single catalog and source ownership', () => {
     ).toMatchObject({ direction: 'in' })
     expect(definition.drawing.edges.find((edge) => edge.table === 'Branch')).toEqual({
       table: 'Branch',
+      target: 'Bus',
       ends: ['ports.bus1', 'ports.bus2'],
       bends: 'extension.polyline',
     })

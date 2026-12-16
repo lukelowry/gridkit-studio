@@ -63,6 +63,7 @@
     "test:package": "node tests/package.mjs",
     "test:e2e": "pnpm build && node tests/launch.mjs tests/e2e/index.ts",
     "bench": "pnpm build && node tests/launch.mjs tests/benchmarks/views.ts",
+    "bench:network": "pnpm build && node tests/launch.mjs tests/benchmarks/network.ts",
     "bench:scrub": "pnpm build && node tests/launch.mjs tests/benchmarks/scrub.ts",
     "bench:compare": "node tests/benchmarks/compare.mjs output/bench/base.json output/bench/head.json",
     "screenshots": "pnpm build && node tests/launch.mjs tests/e2e/screenshots.ts",
@@ -1106,26 +1107,34 @@
             "markdownDescription": "Show bus names.",
             "type": "boolean"
           },
+          "gridkitStudio.network.transmissionLevel": {
+            "default": 0,
+            "scope": "resource",
+            "order": 4,
+            "markdownDescription": "Draw buses at or above this nominal voltage (kV) over lines. Use 0 to choose the level from the case.",
+            "type": "number",
+            "minimum": 0
+          },
           "gridkitStudio.network.vertexRadius": {
             "default": 2.5,
             "scope": "resource",
-            "order": 4,
-            "markdownDescription": "Radius in CSS pixels, at least the edge width. Size mappings start from this radius.",
+            "order": 5,
+            "markdownDescription": "Maximum automatic radius in CSS pixels, at least the edge width. Size mappings start from this radius.",
             "type": "number",
             "minimum": 2
           },
           "gridkitStudio.network.edgeWidth": {
             "default": 2,
             "scope": "resource",
-            "order": 5,
-            "markdownDescription": "Width in CSS pixels, at least 2. Width mappings start from this width.",
+            "order": 6,
+            "markdownDescription": "Maximum automatic width in CSS pixels, at least 2. Width mappings start from this width.",
             "type": "number",
             "minimum": 2
           },
           "gridkitStudio.network.colormap": {
             "default": "viridis",
             "scope": "resource",
-            "order": 6,
+            "order": 7,
             "type": "string",
             "enum": [
               "amber",
@@ -1213,7 +1222,7 @@
           "gridkitStudio.network.transitionDuration": {
             "default": 0.3,
             "scope": "resource",
-            "order": 7,
+            "order": 8,
             "markdownDescription": "Seconds.",
             "type": "number",
             "minimum": 0
@@ -1221,7 +1230,7 @@
           "gridkitStudio.network.height": {
             "default": 0.2,
             "scope": "resource",
-            "order": 8,
+            "order": 9,
             "markdownDescription": "Height of the largest mapped value, as a fraction of the case's width.",
             "type": "number",
             "minimum": 0.01
@@ -1229,7 +1238,7 @@
           "gridkitStudio.network.wheelBehavior": {
             "default": "wheel",
             "scope": "resource",
-            "order": 9,
+            "order": 10,
             "type": "string",
             "enum": [
               "wheel",
@@ -1247,7 +1256,7 @@
           "gridkitStudio.network.motion": {
             "default": "system",
             "scope": "resource",
-            "order": 10,
+            "order": 11,
             "type": "string",
             "enum": [
               "system",
@@ -1263,7 +1272,7 @@
           "gridkitStudio.network.pickingDistance": {
             "default": 8,
             "scope": "resource",
-            "order": 11,
+            "order": 12,
             "markdownDescription": "How near the pointer finds an element, in CSS pixels.",
             "type": "integer",
             "minimum": 0

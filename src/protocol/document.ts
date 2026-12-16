@@ -42,12 +42,23 @@ interface VertexDefinition {
 }
 
 interface EdgeDefinition {
+  readonly target?: string
   readonly table: string
   readonly ends?: [string, string]
   readonly bends?: string
 }
 
+export const LAYOUT_GAP = 40
+
+export interface DrawingMetrics {
+  readonly placed: boolean
+  readonly extent: number
+  readonly spacing: number
+  readonly voltage?: { readonly low: number; readonly high: number; readonly foreground: number }
+}
+
 export interface Drawing {
+  readonly metrics?: DrawingMetrics
   readonly geographic: boolean
   readonly vertices: readonly VertexDefinition[]
   readonly edges: readonly EdgeDefinition[]

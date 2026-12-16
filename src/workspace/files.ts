@@ -252,14 +252,12 @@ export class CaseFiles implements vscode.Disposable {
     this.#endSettling(entry)
     const reading = (entry.reading = new AbortController())
     const current = () => this.#entries.get(uri) === entry && !reading.signal.aborted
+    let model: string | undefined
     const fetch = async () => {
-      this.#clearDiagnostics(uri, entry)
-      entry.checked = undefined
       entry.dependencies?.dispose()
-      entry.model = undefined
       const study = isSolverFile(uri) ? await solverAt(vscode.Uri.parse(uri)) : undefined
       if (!current()) throw superseded()
-      entry.model = study?.model
+      model = study?.model
       if (study) {
         const watchers: vscode.Disposable[] = []
         let timer: ReturnType<typeof setTimeout> | undefined
@@ -300,8 +298,9 @@ export class CaseFiles implements vscode.Disposable {
           const updated = summary !== entry.summary || entry.stale || entry.error !== undefined
           Object.assign(entry, { summary, stale: false, error: undefined })
           // Clear diagnostics from another version or a failed read right away.
-          if (entry.checked !== summary.version) {
-            this.diagnostics.delete(vscode.Uri.parse(uri))
+          if (entry.checked !== summary.version || entry.model !== model) {
+            this.#clearDiagnostics(uri, entry)
+            entry.model = model
             this.#check(uri, entry, summary)
           }
           if (updated) this.changed.fire(uri)
@@ -310,7 +309,9 @@ export class CaseFiles implements vscode.Disposable {
         (error: Error & Pick<Problem, 'range' | 'problems'>) => {
           if (!current()) throw superseded()
           entry.checking?.abort()
+          this.#clearDiagnostics(uri, entry)
           Object.assign(entry, {
+            model,
             ...(isSolverFile(uri) && { summary: undefined }),
             stale: true,
             error: error.message,
@@ -346,10 +347,11 @@ export class CaseFiles implements vscode.Disposable {
   #check(uri: string, entry: Entry, summary: Summary): void {
     entry.checking?.abort()
     const checking = (entry.checking = new AbortController())
-    entry.checked = summary.version
+    entry.checked = undefined
     void this.client.worker.call('validate', revisionOf(summary), checking.signal).then(
       (issues) => {
         if (checking.signal.aborted || this.#entries.get(uri) !== entry) return
+        entry.checked = summary.version
         this.diagnostics.set(
           vscode.Uri.parse(entry.model ?? uri),
           issues.map((issue) =>

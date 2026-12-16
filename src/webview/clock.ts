@@ -14,8 +14,8 @@ export interface Clock {
   stop(): void
 }
 
-/** Calls `paint` with the playhead whenever it moves, and `changed` when the clock state does. */
-export function createClock(paint: (t: number) => void, changed: () => void = () => {}): Clock {
+/** Applies a host clock update or a local seek immediately. */
+export function createClock(paint: (t: number) => void): Clock {
   let state: ClockState = IDLE
   /** `performance.now()` when `state` arrived. */
   let since = 0
@@ -50,7 +50,6 @@ export function createClock(paint: (t: number) => void, changed: () => void = ()
     if (message.kind !== 'clock' || message.of.generation !== generation || message.seq < seq)
       return
     apply(message.clock)
-    changed()
   })
   return {
     get state() {

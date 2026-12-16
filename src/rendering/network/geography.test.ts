@@ -1,8 +1,8 @@
 import { type Mark, Tiles, type TilesDescription } from 'latkit'
 import { expect, it } from 'vitest'
 
-import { reader } from '../protocol/settings.js'
-import { mapKey, mapOf, NO_MAP, tileMap } from './maps.js'
+import { reader } from '../../protocol/settings.js'
+import { mapKey, mapOf, NO_MAP, tileMap } from './geography.js'
 
 const COLORS = { land: '#1f1f1f', water: '#14354f', line: '#666666', faint: '#303030' }
 

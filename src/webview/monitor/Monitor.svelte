@@ -1,15 +1,14 @@
 <script lang="ts">
-  import { Playhead, type View } from 'latkit'
   import { onMount, tick } from 'svelte'
 
   import type { TimeRange } from '../../protocol/data.js'
   import { fieldKey } from '../../protocol/document.js'
   import type { Monitor, ViewState } from '../../protocol/messages.js'
   import { LatkitPage } from '../../rendering/page.svelte.js'
+  import { createPlayback } from '../../rendering/playback.js'
   import { ResultTiles } from '../../rendering/results.js'
   import { nativeTheme } from '../../rendering/theme.js'
   import { bridge } from '../bridge.js'
-  import { createClock } from '../clock.js'
   import { imageOptions, picture, saveImage } from '../export/image.js'
   import { plotViews } from '../export/plots.js'
   import MonitorList, { LIST_WIDTH } from './MonitorList.svelte'
@@ -24,11 +23,6 @@
   let listWidth = $state(bridge.state<{ listWidth?: number }>({}).listWidth ?? LIST_WIDTH)
   let area = $state<HTMLElement>()
   let areaSize = $state<readonly [number, number]>([0, 0])
-  const views = new Set<View>()
-  let following = false
-  let head: Playhead | undefined
-  let stopReading: (() => void) | undefined
-  let epoch: number | undefined
   const lifetime = new AbortController()
   let windowTimer: ReturnType<typeof setTimeout> | undefined
   const active = $derived(page.active)
@@ -57,7 +51,11 @@
       ),
     ).then(
       (next) => {
-        if (!stale) tiles = new Map(next)
+        if (
+          !stale &&
+          (tiles.size !== next.length || next.some(([k, source]) => tiles.get(k) !== source))
+        )
+          tiles = new Map(next)
       },
       (error) => {
         if (!stale) fail(error)
@@ -79,7 +77,9 @@
     const next = monitorWindow(results, chosenWindow ?? viewState.window)
     return (previousWindow = sameWindow(previousWindow, next) ? previousWindow! : next)
   })
-  const clock = createClock(syncPlayback)
+  const { clock, views, register, now } = createPlayback((at) => {
+    t = at
+  })
 
   $effect(() => bridge.save({ listWidth }))
   $effect(() => {
@@ -91,58 +91,6 @@
     return () => observer.disconnect()
   })
 
-  /** The host coordinates webviews. Within this Monitor, every plot draws the same native clock. */
-  function syncPlayback(at: number) {
-    if (!head) {
-      t = at
-      return
-    }
-    const state = clock.state
-    if (epoch !== state.epoch) head.pause()
-    epoch = state.epoch
-    head.span = state.span
-    if (state.follow) {
-      // Seeking a live head would restart its smoothing on every arriving batch.
-      if (head.atEnd !== 'wait' || !following) {
-        head.at = at
-        head.atEnd = 'wait'
-        head.play(1)
-      }
-      following = true
-    } else {
-      following = false
-      head.atEnd = 'stop'
-      head.at = at
-      if (state.status === 'playing') head.play(state.rate)
-      else head.pause()
-    }
-    t = head.at
-  }
-  function register(view: View): () => void {
-    if (!head) {
-      head = new Playhead()
-      syncPlayback(clock.now())
-      let reported = 0
-      stopReading = head.on('at', (at) => {
-        const now = performance.now()
-        if (now - reported >= 250) {
-          t = at
-          reported = now
-        }
-      })
-    }
-    views.add(view)
-    view.playhead = head
-    return () => {
-      view.playhead = null
-      views.delete(view)
-      if (!views.size) {
-        stopReading?.()
-        head?.destroy()
-        head = undefined
-      }
-    }
-  }
   /** Shows `monitor` and moves the keyboard to its plot. */
   async function open(monitor: Monitor) {
     bridge.send({ kind: 'showMonitor', monitor })
@@ -173,7 +121,7 @@
       },
     )
     try {
-      const at = head?.at ?? clock.now()
+      const at = now()
       for (const { view } of plots.placed) view.at = at
       await saveImage(
         picture([area.clientWidth, area.clientHeight], plots.placed, options),

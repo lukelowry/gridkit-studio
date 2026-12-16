@@ -55,21 +55,26 @@ export function registerMonitor({ studio, command, focus, rows }: Commands) {
     const update = async () => {
       const current = ++generation
       controller?.abort()
-      controller = new AbortController()
+      const request = (controller = new AbortController())
       picker.busy = true
       const name = tableDefinition(summary.definition, type)?.labelField
       try {
+        const search = picker.value.trim()
+        const exact = search ? ids.findIndex((id) => String(id) === search) : -1
+        // Keep an exact id within the first page even when many names contain it.
+        const candidates =
+          exact > 0 ? [ids[exact]!, ...ids.slice(0, exact), ...ids.slice(exact + 1)] : ids
         const found = await rows(
           summary,
           {
             table: type,
             fields: name ? [name] : [],
             offset: 0,
-            ids,
-            limit: Math.max(1, ids.length),
-            ...(picker.value ? { search: picker.value } : {}),
+            ids: search ? candidates : ids.slice(0, 100),
+            limit: 100,
+            ...(search ? { search } : {}),
           },
-          controller.signal,
+          request.signal,
         )
         if (current !== generation) return
         picker.items = [
@@ -81,7 +86,7 @@ export function registerMonitor({ studio, command, focus, rows }: Commands) {
           })),
         ]
       } catch (error) {
-        if (!controller.signal.aborted) studio.reporter.report(error)
+        if (!request.signal.aborted) studio.reporter.report(error)
       } finally {
         if (current === generation) picker.busy = false
       }
@@ -89,6 +94,8 @@ export function registerMonitor({ studio, command, focus, rows }: Commands) {
     return new Promise((resolve) => {
       const subscriptions = [
         picker.onDidChangeValue(() => {
+          ++generation
+          controller?.abort()
           clearTimeout(timer)
           timer = setTimeout(() => void update(), TYPING_MS)
         }),

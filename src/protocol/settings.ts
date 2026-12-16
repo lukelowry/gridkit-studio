@@ -169,15 +169,20 @@ export const SETTINGS = {
   'network.tilt': int(0, [0, 75], 'Degrees from straight down.'),
   'network.orbit': int(0, [], 'Degrees per second.'),
   'network.labels': bool(false, 'Show bus names.'),
+  'network.transmissionLevel': num(
+    0,
+    [0],
+    'Draw buses at or above this nominal voltage (kV) over lines. Use 0 to choose the level from the case.',
+  ),
   'network.vertexRadius': num(
     2.5,
     [EDGE_WIDTH],
-    'Radius in CSS pixels, at least the edge width. Size mappings start from this radius.',
+    'Maximum automatic radius in CSS pixels, at least the edge width. Size mappings start from this radius.',
   ),
   'network.edgeWidth': num(
     EDGE_WIDTH,
     [EDGE_WIDTH],
-    `Width in CSS pixels, at least ${EDGE_WIDTH}. Width mappings start from this width.`,
+    `Maximum automatic width in CSS pixels, at least ${EDGE_WIDTH}. Width mappings start from this width.`,
   ),
   'network.colormap': choice('viridis', COLORMAPS),
   'network.transitionDuration': num(0.3, [0], 'Seconds.'),

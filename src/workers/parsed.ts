@@ -1,6 +1,7 @@
 /** Reads case files from disk and builds the summary the extension receives. */
 
 import { Case } from '../library/case.js'
+import { drawingOf } from '../library/drawing.js'
 import type { Catalog } from '../library/gridkit/definition.js'
 import { recordingOf } from '../library/gridkit/recording.js'
 import { rangeIn, type Span } from '../library/offsets.js'
@@ -55,7 +56,7 @@ export async function summarize(
     ...revisionOf(revision),
     name: kase.name,
     fingerprint: kase.version,
-    definition: kase.definition,
+    definition: { ...kase.definition, drawing: drawingOf(kase.columns()) },
     identities: Object.fromEntries(
       [...kase.tables].map(([type, { shape }]) => [type, shape.identity.name]),
     ),

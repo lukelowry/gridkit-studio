@@ -9,10 +9,10 @@ import {
   zoom,
 } from 'latkit'
 
-import { type Basemap, BASEMAPS } from '../protocol/basemaps.js'
-import type { SettingsReader } from '../protocol/settings.js'
-import { asset, loadLatkit } from './load.js'
-import type { MapColors } from './theme.js'
+import { type Basemap, BASEMAPS } from '../../protocol/basemaps.js'
+import type { SettingsReader } from '../../protocol/settings.js'
+import { asset, loadLatkit } from '../load.js'
+import type { MapColors } from '../theme.js'
 
 /** A map under the Network: its datasets, read once per page, and its marks in any colors, so a
  *  new theme or an export in another one reads nothing again. */

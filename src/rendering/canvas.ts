@@ -21,11 +21,7 @@ export class CanvasView {
     fail: (error: unknown) => void,
     drawn?: () => void,
   ): Promise<CanvasView> {
-    const opened = new CanvasView(
-      await View.create(canvas, scene, { ...options, interactivePixelRatio: 1 }),
-      canvas,
-      fail,
-    )
+    const opened = new CanvasView(await View.create(canvas, scene, options), canvas, fail)
     void opened.view.done({ signal: opened.lifetime }).then(() => {
       canvas.dataset.rendered = 'true'
       clearStopped()

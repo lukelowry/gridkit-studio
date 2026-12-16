@@ -30,6 +30,32 @@ describe('indexed case opening', () => {
     expect(data.read('name', 0, 1)).toEqual(names)
   })
 
+  it('computes geographic layout and robust voltage levels for a partially collocated grid', async () => {
+    const buses = [69, 69, 345, 500].map((kv, i) => ({
+      class: 'Bus',
+      number: i + 1,
+      params: { kv },
+      extension: { longitude: [0, 0, 3, 3][i], latitude: [0, 0, 4, 4][i] },
+    }))
+    const devices = [1, 2].map((number) => ({
+      class: 'Branch',
+      id: 'B' + number,
+      ports: { bus1: number, bus2: number + 1 },
+    }))
+    const drawing = async () => {
+      const grid = await parse(JSON.stringify({ buses, devices }))
+      return (await summarize(grid, { uri: 'file:///test', version: 1 })).definition.drawing
+        .metrics!
+    }
+    const metrics = await drawing()
+    expect(metrics.placed).toBe(true)
+    expect(metrics.extent).toBeCloseTo(5, 2)
+    expect(metrics.spacing).toBeCloseTo(5, 2)
+    expect(metrics.voltage).toEqual({ low: 69, high: 500, foreground: 500 })
+    Reflect.deleteProperty(buses[0]!.extension, 'latitude')
+    expect((await drawing()).placed).toBe(false)
+  })
+
   it('cancellation applies to parses and validation, without poisoning later reads', async () => {
     const kase = await parse(text, signal())
     const controller = new AbortController()

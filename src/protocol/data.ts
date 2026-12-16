@@ -12,12 +12,13 @@ export const isRange = (range: unknown): range is [number, number] =>
   Array.isArray(range) && range.length === 2 && range.every(Number.isFinite) && range[0] < range[1]
 
 export interface FieldSelection {
+  /** The receiver already has this table. Send only the requested additional columns. */
+  readonly extend?: boolean
   readonly table: string
   readonly fields: readonly string[]
 }
 
 export interface CaseRowsCursor {
-  readonly phase: 'identities' | 'fields'
   readonly table: number
   readonly offset: number
   /** Suggested row count for the next page, based on the previous page's encoded size. */

@@ -207,6 +207,7 @@ export class Case {
       const ids = identities(table)
       tables.set(name, {
         ids,
+        rowOf: (id) => this.rowOf(table, id),
         read: (field, offset, count) => {
           const derived = this.derived.get(name)?.get(field)
           if (derived) return derived(offset, count)

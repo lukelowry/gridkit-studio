@@ -3,18 +3,19 @@ import { type Gpu, type Placed, type Rect, Shot, View } from 'latkit'
 import { caseStem, formatTime } from '../../protocol/format.js'
 import type { ExportStatus, Results, ViewState } from '../../protocol/messages.js'
 import { reader } from '../../protocol/settings.js'
-import { CaseRows } from '../../rendering/data.js'
 import { openGpu } from '../../rendering/load.js'
-import { mapOf } from '../../rendering/maps.js'
-import { ResultTiles } from '../../rendering/results.js'
+import { NetworkData } from '../../rendering/network/data.js'
+import { mapOf } from '../../rendering/network/geography.js'
 import {
-  captionScene,
   caseFit,
   daylightOf,
+  recordedFields,
   sampledFields,
   sceneFields,
   sceneOf,
-} from '../../rendering/scenes.js'
+} from '../../rendering/network/scene.js'
+import { ResultTiles } from '../../rendering/results.js'
+import { captionScene } from '../../rendering/scenes.js'
 import { nativeTheme, networkLook } from '../../rendering/theme.js'
 import { bridge } from '../bridge.js'
 import { imageOptions, saveImage } from './image.js'
@@ -44,7 +45,7 @@ async function compose(
   const settings = reader(state.settings)
   const style = job.settings
   const themeOf = (kind: 'network' | 'monitor') => nativeTheme(kind, style['export.theme'])
-  const caseRows = new CaseRows()
+  const caseRows = new NetworkData({ results: results.id })
   const feed = new ResultTiles(results.id)
   /** Every view made, each destroyed once with the composition. */
   const views: View[] = []
@@ -52,7 +53,7 @@ async function compose(
   const release = () => {
     for (const view of views) view.destroy()
     feed.clear()
-    caseRows.clear()
+    caseRows.destroy()
   }
   try {
     const height = style['export.height'] / style['export.scale']
@@ -93,8 +94,8 @@ async function compose(
         continue
       }
       const selection = sceneFields(definition, state.mappings, settings.get('network.labels'))
-      await caseRows.receive({ results: results.id, fields: selection }, signal)
-      const data = caseRows.slot.current!.data
+      await caseRows.ensure(selection, signal)
+      const data = caseRows.data
       const background = await mapOf(settings, definition.drawing.geographic, signal)
       const framing = await bridge.request('framing', { uri: summary.uri }, signal)
       const fields = sampledFields(definition, state.mappings, results)
@@ -108,7 +109,7 @@ async function compose(
         networkLook(settings, style['export.theme']),
         {
           mappings: state.mappings,
-          results,
+          outputs: recordedFields(fields, results),
           sampled: feed.source,
           background,
           daylight: daylightOf(settings.get('map.daylight')),

@@ -1,6 +1,6 @@
 /** Per-page latkit state: visibility, the theme version, and the GPU. */
 
-import type { Gpu, View } from 'latkit'
+import type { Gpu } from 'latkit'
 import { tick, untrack } from 'svelte'
 
 import { quiet } from '../protocol/errors.js'
@@ -21,7 +21,6 @@ export class LatkitPage {
   #generation = 0
   #opening = false
   #closed = false
-  #unfollow?: () => void
 
   /** Construct during component initialization, since it creates an effect. */
   constructor(report: (error: unknown) => void) {
@@ -65,23 +64,9 @@ export class LatkitPage {
     }
   }
 
-  /** While `playing` and active, sets `views()` to `now()` on every GPU frame. Call again whenever
-   *  any of these may have changed. */
-  follow(playing: boolean, views: () => Iterable<View>, now: () => number): void {
-    this.#unfollow?.()
-    this.#unfollow = undefined
-    const { gpu } = this
-    if (!gpu || !this.active || !playing) return
-    this.#unfollow = gpu.on('frame', () => {
-      const at = now()
-      for (const view of views()) view.at = at
-    })
-  }
-
   destroy(): void {
     this.#closed = true
     this.#generation++
-    this.#unfollow?.()
     for (const cleanup of this.#cleanup) cleanup()
     this.gpu?.destroy()
   }

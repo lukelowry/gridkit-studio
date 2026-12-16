@@ -1,30 +1,29 @@
 <!-- The Network: the case on a latkit canvas, with projection and orbit controls. The canvas
   view is destroyed while the page is hidden and reopens at its last camera. -->
 <script lang="ts">
-  import type { Camera, Data, Scene, Source } from 'latkit'
+  import type { Camera, Scene, Source } from 'latkit'
   import { onMount } from 'svelte'
 
   import type { Entity } from '../../protocol/document.js'
-  import type { Mappings } from '../../protocol/mappings.js'
-  import { revisionOf, type Summary, type ViewState } from '../../protocol/messages.js'
+  import type { ViewState } from '../../protocol/messages.js'
   import { reader, TILTED } from '../../protocol/settings.js'
   import type { CanvasView } from '../../rendering/canvas.js'
-  import { CaseRows } from '../../rendering/data.js'
   import { bindInteractions } from '../../rendering/interactions.js'
   import LatkitCanvas from '../../rendering/LatkitCanvas.svelte'
-  import { type Background, mapKey, mapOf, NO_MAP } from '../../rendering/maps.js'
-  import { LatkitPage } from '../../rendering/page.svelte.js'
-  import { ResultTiles } from '../../rendering/results.js'
+  import { type Background, mapKey, mapOf, NO_MAP } from '../../rendering/network/geography.js'
   import {
     caseFit,
     daylightOf,
+    recordedFields,
     sampledFields,
-    sceneFields,
     sceneOf,
-  } from '../../rendering/scenes.js'
+  } from '../../rendering/network/scene.js'
+  import { type LoadedCase, NetworkView } from '../../rendering/network/view.js'
+  import { LatkitPage } from '../../rendering/page.svelte.js'
+  import { createPlayback } from '../../rendering/playback.js'
+  import { ResultTiles } from '../../rendering/results.js'
   import { networkLook } from '../../rendering/theme.js'
   import { bridge } from '../bridge.js'
-  import { createClock } from '../clock.js'
   import { imageOptions, saveImage, viewShot } from '../export/image.js'
   import { contextOf, nativeMenu } from '../menu.js'
   import Icon from '../ui/Icon.svelte'
@@ -35,12 +34,6 @@
     ['Globe', 'projection-globe'],
   ] as const
   type Projection = (typeof PROJECTIONS)[number][0]
-
-  interface LoadedCase {
-    readonly data: Data
-    readonly summary: Summary
-    readonly fields: ReadonlyMap<string, ReadonlySet<string>>
-  }
 
   interface CaseCamera {
     readonly uri?: string
@@ -60,7 +53,8 @@
     bridge.report(error, { view: 'network', phase: 'draw' })
   })
   const fail = page.fail
-  const cases = new CaseRows()
+  const cases = new NetworkView()
+  const { clock, register } = createPlayback()
   const lifetime = new AbortController()
 
   let viewState = $state.raw<ViewState>({})
@@ -71,14 +65,22 @@
   let feed = $state.raw<ResultTiles>()
   let tiles = $state.raw<Source[]>([])
   $effect(() => {
-    const results = viewState.results
     const current = feed
     const fields = sampled
-    if (!active || !current || !results) return
+    if (!active) return
+    if (!current || !fields.length || !results) {
+      if (tiles.length) tiles = []
+      return
+    }
+    const progress = results
     let obsolete = false
-    void Promise.all(fields.map(([table, name]) => current.field(results, table, name))).then(
+    void Promise.all(fields.map(([table, name]) => current.field(progress, table, name))).then(
       (next) => {
-        if (!obsolete) tiles = next
+        if (
+          !obsolete &&
+          (tiles.length !== next.length || next.some((tile, i) => tiles[i] !== tile))
+        )
+          tiles = next
       },
       (error) => {
         if (!obsolete) fail(error)
@@ -97,11 +99,13 @@
   let selectedHere = ''
   /** What the map shown was read from; a newer read replaces it only while this matches. */
   let backgroundKey = ''
-  /** The mappings drawn; newer ones apply once the rows have their fields. */
-  let drawnMappings: Mappings = {}
-
   const active = $derived(page.active)
-  const settings = $derived(reader(viewState.settings))
+  const preferences = $derived(viewState.settings)
+  const settings = $derived(reader(preferences))
+  const results = $derived(viewState.results)
+  const outputs = $derived(results?.outputs)
+  const recorded = $derived(!!results?.frames)
+  const selection = $derived(viewState.networkSelection)
   const geographic = $derived(!!loadedCase?.summary.definition.drawing.geographic)
   const tilt = $derived(settings.get('network.tilt'))
   const projection = $derived<Projection>(
@@ -114,31 +118,26 @@
   // Read once per toggle: a time that changed on every rebuild would redraw the scene every time.
   const daylightOn = $derived(settings.get('map.daylight'))
   const daylight = $derived(daylightOf(daylightOn))
-  const mappings = $derived.by(() => {
-    if (!loadedCase) return drawnMappings
-    const { fields } = loadedCase
-    const asked = sceneFields(
-      loadedCase.summary.definition,
-      viewState.mappings,
-      settings.get('network.labels'),
-    )
-    if (asked.every((type) => type.fields.every((name) => fields.get(type.table)?.has(name))))
-      drawnMappings = viewState.mappings ?? {}
-    return drawnMappings
-  })
+  const sampled = $derived(
+    loadedCase && outputs && recorded
+      ? sampledFields(loadedCase.summary.definition, loadedCase.mappings, { outputs })
+      : [],
+  )
+  let ranges: ReturnType<typeof recordedFields> = []
+  const mappedOutputs = $derived.by(
+    () => (ranges = recordedFields(sampled, sampled.length ? results : undefined, ranges)),
+  )
   const scene = $derived.by((): Scene | undefined => {
     void page.themeVersion
     if (!loadedCase) return undefined
-    const { data, summary, fields } = loadedCase
-    const waitingForLabels =
-      settings.get('network.labels') &&
-      summary.definition.drawing.vertices.some((v) => v.label && !fields.get(v.table)?.has(v.label))
-    const display = waitingForLabels
-      ? reader({ ...viewState.settings, 'network.labels': false })
-      : settings
+    const { data, summary, mappings, labels } = loadedCase
+    const display =
+      labels === settings.get('network.labels')
+        ? settings
+        : reader({ ...preferences, 'network.labels': labels })
     return sceneOf(data, summary.definition, display, networkLook(settings), {
       mappings,
-      results: viewState.results,
+      outputs: mappedOutputs,
       sampled: (table, name) => {
         void tiles
         return feed?.source(table, name)
@@ -157,28 +156,6 @@
     const saved = previousCamera ?? bridge.state<CaseCamera>({})
     return saved.uri === viewState.uri ? saved.camera : undefined
   })
-
-  const sampled = $derived(
-    loadedCase && viewState.results?.frames
-      ? sampledFields(loadedCase.summary.definition, viewState.mappings, viewState.results)
-      : [],
-  )
-
-  const clock = createClock((at) => {
-    if (canvasView && active) canvasView.view.at = at
-  }, follow)
-
-  function follow() {
-    const view = canvasView?.view
-    page.follow(
-      !!view && clock.state.status === 'playing',
-      () => (view ? [view] : []),
-      () => {
-        const at = clock.now()
-        return at
-      },
-    )
-  }
 
   /** At most every 200 ms: saves the camera to reopen at, and sends the framing so exports match
    *  what the user saw. A hidden canvas reports nothing. */
@@ -204,7 +181,9 @@
       opened.fit(caseFit(loadedCase.data, loadedCase.summary.definition.drawing))
     previousCamera = undefined
     shownSelection = ''
+    selectedHere = ''
     canvasView = opened
+    const detach = register(view)
     const stop = bindInteractions(view, canvas, {
       select(element) {
         selectedHere = keyOf(element ? [element] : [])
@@ -223,6 +202,7 @@
     return () => {
       previousCamera = { uri, camera: view.camera }
       stop()
+      detach()
       resizing.disconnect()
       clearTimeout(framingTimer)
       framingTimer = undefined
@@ -263,33 +243,24 @@
   $effect(() => {
     if (canvasView) canvasView.view.camera = { pitch: tilt }
   })
-  $effect(() => {
-    void tiles
-    void loadedCase
-    if (canvasView) canvasView.view.at = clock.now()
-  })
   // Show the selection, and frame it unless it was picked in this view.
   $effect(() => {
     if (!canvasView || !loadedCase) return
     const data = loadedCase.data.name
-    const entities = viewState.networkSelection ?? []
+    const entities = selection ?? []
     const key = keyOf(entities)
+    const local = key === selectedHere
+    selectedHere = ''
     if (key === shownSelection) return
     shownSelection = key
+    if (local) return
     canvasView.view.selection = entities.map((entity) => ({
       data,
       table: entity.table,
       ids: [entity.id],
     }))
-    if (entities[0] && key !== selectedHere) canvasView.fit({ reveal: { data, ...entities[0] } })
+    if (entities[0]) canvasView.fit({ reveal: { data, ...entities[0] } })
   })
-  $effect(() => {
-    void canvasView
-    void page.gpu
-    void active
-    follow()
-  })
-
   onMount(() => {
     const off = bridge.on((message) => {
       if (message.kind === 'state') {
@@ -305,26 +276,27 @@
           tiles = []
         }
         const next = viewState.summary
-        if (next && !viewState.stale) {
-          const fields = sceneFields(
-            next.definition,
-            viewState.mappings,
-            reader(viewState.settings).get('network.labels'),
-          )
+        if (viewState.stale) cases.cancel()
+        const labels = settings.get('network.labels')
+        if (
+          next &&
+          !viewState.stale &&
+          (next !== previous.summary ||
+            previous.stale ||
+            viewState.mappings !== previous.mappings ||
+            labels !== reader(previous.settings).get('network.labels'))
+        ) {
           void cases
-            .receive({ revision: revisionOf(next), fields })
-            .then((changed) => {
-              if (!changed || closed) return
-              loadedCase = {
-                data: cases.slot.current!.data,
-                summary: next,
-                fields: new Map(fields.map((type) => [type.table, new Set(type.fields)])),
-              }
+            .prepare(next, viewState.mappings, labels)
+            .then((prepared) => {
+              if (!prepared || closed || viewState.stale) return
+              loadedCase = prepared
               mark('canvas:data')
             })
             .catch(fail)
         }
         if (!viewState.summary && viewState.error) {
+          cases.clear()
           loadedCase = undefined
           busy = false
         }
@@ -364,7 +336,7 @@
       visible: page.visible,
       hidden: document.hidden,
       summary: loadedCase?.summary.version,
-      rows: cases.slot.current?.key,
+      rows: loadedCase?.summary.fingerprint,
       view: !!canvasView,
       gpu: !!page.gpu,
     })
@@ -385,7 +357,7 @@
         requestedAt: clock.now(),
         covered: view.complete,
         recordings: tiles.length,
-        mappings: drawnMappings,
+        mappings: loadedCase?.mappings,
       }
     }
     hooks.gridkitSelection = () =>
@@ -436,6 +408,7 @@
   {#if page.gpu && scene}
     <LatkitCanvas
       gpu={page.gpu}
+      interactivePixelRatio={(loadedCase?.summary.counts.Bus ?? 0) >= 10000 ? 0.75 : 1}
       {scene}
       {sources}
       {active}

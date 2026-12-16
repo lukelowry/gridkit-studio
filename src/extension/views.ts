@@ -429,14 +429,7 @@ class View {
       tile: (input, signal) => worker.call('tile', input, signal),
       sample: (input, signal) => worker.call('sample', input, signal),
       caseRows: (input, signal) => worker.call('caseRows', input, signal),
-      page: (input, signal) => {
-        const read = worker.call('page', input, signal)
-        if (this.kind === 'case')
-          void vscode.window.withProgress({ location: { viewId: viewId('case') } }, () =>
-            read.catch(() => {}),
-          )
-        return read
-      },
+      page: (input, signal) => worker.call('page', input, signal),
       framing: async ({ uri }) => studio.get(uri)?.framing ?? null,
       exportOpen: ({ uri, name }, signal) =>
         this.#exports.open(vscode.Uri.parse(uri), name, signal),

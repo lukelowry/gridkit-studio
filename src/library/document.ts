@@ -5,6 +5,7 @@ import type { CaseDefinition } from '../protocol/document.js'
 /** A case table whose columns are read on demand. */
 export interface CaseTable {
   readonly ids: readonly Id[]
+  rowOf(id: Id): number
   read(field: string, offset: number, count: number): Values | Reference
 }
 

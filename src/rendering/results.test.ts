@@ -46,6 +46,25 @@ it('shares one recording for the same field and tracks it by cursor', async () =
   sources.clear()
   await expect(sources.field(start, 'Bus', 'Vm')).rejects.toThrow()
 })
+it('coalesces live progress while a recording request is pending', async () => {
+  const sources = new ResultTiles('run')
+  const request = vi.mocked(bridge.request).mockReset()
+  let resolve!: (value: 'checkpoint') => void
+  const response = new Promise<'checkpoint'>((done) => {
+    resolve = done
+  })
+  request.mockReturnValueOnce(response).mockResolvedValueOnce('archive')
+  const field = (frames: number, growing = true) => sources.field({ frames, growing }, 'Bus', 'Vm')
+  const first = field(1)
+  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce())
+  const pending = [field(2), field(3), field(4, false), field(3)]
+  resolve('checkpoint')
+  const end = await first
+  for (const value of await Promise.all(pending)) expect(value).toBe(end)
+  expect(request).toHaveBeenCalledTimes(2)
+  sources.clear()
+})
+
 it('carries live sequence and archive positions through JSON losslessly', () => {
   const update = {
     kind: 'published' as const,

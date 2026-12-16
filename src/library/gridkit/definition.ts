@@ -447,7 +447,8 @@ export function definitionsOf(
           ({ shape, target }) =>
             vertices.some((vertex) => vertex.type === target) && !vertices.includes(shape),
         )
-        .map(({ shape, ends }) => ({
+        .map(({ shape, ends, target }) => ({
+          target,
           table: shape.type,
           ends,
           bends: shape.fields.find(

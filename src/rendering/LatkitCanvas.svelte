@@ -10,6 +10,7 @@
     scene,
     sources,
     active = true,
+    interactivePixelRatio = 1,
     camera,
     onready,
     ondrawn,
@@ -20,6 +21,7 @@
     scene: Scene
     sources: readonly Source[]
     active?: boolean
+    interactivePixelRatio?: number
     /** The initial camera; without one, the view fits everything. */
     camera?: Partial<Camera>
     onready: (view: CanvasView) => (() => void) | void
@@ -41,6 +43,7 @@
     let stopFailures: (() => void) | undefined
     const options = untrack(() => ({
       gpu: device,
+      interactivePixelRatio,
       sources,
       signal: controller.signal,
       ...(camera ? { camera } : {}),

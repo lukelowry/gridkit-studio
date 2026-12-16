@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { readSolverLine, solverLine } from './log.js'
+import { readSolverLine, solverLog, type SolverMessage } from './log.js'
 
 describe("GridKit's own lines", () => {
   it('reads the log level and keeps the message', () => {
@@ -20,18 +20,29 @@ describe("GridKit's own lines", () => {
   })
 
   it("logs a simulation's first error as the reason, and later ones as details", () => {
-    const line = '[ERROR][x] some words'
-    expect(solverLine(line, false)).toEqual({
-      level: 'error',
-      message: 'some words',
-      raw: line,
-    })
-    expect(solverLine(line, true)).toMatchObject({ level: 'debug' })
-    expect(solverLine('[WARNING] careful', true)).toMatchObject({ level: 'warn' })
-    expect(solverLine('some words', false)).toEqual({
-      level: 'info',
-      message: 'some words',
-    })
-    expect(solverLine('[ERROR]  ', false)).toBeUndefined()
+    const messages: SolverMessage[] = []
+    const log = solverLog((line) => messages.push(line))
+    log.line('[ERROR]')
+    log.line(' ')
+    log.line('  Invalid device')
+    log.line('[ERROR][x] some words')
+    log.line('[WARNING] careful')
+    expect(log.failure).toBe('Invalid device')
+    expect(messages).toEqual([
+      { level: 'error', message: 'Invalid device' },
+      { level: 'debug', message: 'some words', raw: '[ERROR][x] some words' },
+      { level: 'warn', message: 'careful', raw: '[WARNING] careful' },
+    ])
+  })
+  it('bounds solver traffic and still sends the first error', () => {
+    const messages: SolverMessage[] = []
+    const log = solverLog((line) => messages.push(line))
+    for (let i = 0; i < 500; i++) log.line('step')
+    log.line('[ERROR] failed')
+    log.flush()
+    expect(log.failure).toBe('failed')
+    expect(messages).toHaveLength(102)
+    expect(messages.at(-2)?.level).toBe('error')
+    expect(messages.at(-1)?.message).toBe('400 solver lines omitted.')
   })
 })

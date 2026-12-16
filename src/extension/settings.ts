@@ -15,11 +15,11 @@ import {
   validateSettings,
   type ViewSettings,
 } from '../protocol/settings.js'
-import { PROGRAM } from '../solver/index.js'
+import { PROGRAM } from '../protocol/simulation.js'
 
 const MIB = 1 << 20
 
-export const setting = <K extends keyof Settings>(id: K, scope?: vscode.Uri): Settings[K] =>
+const setting = <K extends keyof Settings>(id: K, scope?: vscode.Uri): Settings[K] =>
   vscode.workspace.getConfiguration(PREFIX, scope).get<Settings[K]>(id)!
 
 export const affects = (

@@ -8,7 +8,7 @@ import { formatNumber } from '../protocol/format.js'
 import { isSolverFile, viewId } from '../protocol/ids.js'
 import { targetOf } from '../protocol/menus.js'
 import type { Results } from '../protocol/messages.js'
-import { fileKey } from '../solver/results/index.js'
+import { fileKey } from '../solver/results/stamp.js'
 import type { Commands } from './commands.js'
 import { gridkitOf } from './settings.js'
 import { reference } from './uris.js'
@@ -64,13 +64,15 @@ export function registerRuns({ studio, registrations, command }: Commands) {
     if (session.running) throw Error('This solver is already running.')
     const first = await studio.files.reload(uri)
     if (!first.study) throw Error('Missing solver settings.')
+    const inputPaths = new Set(Object.values(first.study.inputs))
     const dirty = vscode.workspace.textDocuments.filter(
-      (doc) => doc.isDirty && Object.values(first.study!.inputs).includes(doc.uri.toString()),
+      (doc) => doc.isDirty && inputPaths.has(doc.uri.toString()),
     )
     for (const doc of dirty) await save(doc.uri)
     const summary = dirty.length ? await studio.files.reload(uri) : first
-    const study = summary.study!
-    if (study.text !== first.study.text) throw Error('Solver changed while saving. Run it again.')
+    const study = summary.study
+    if (!study || study.text !== first.study.text)
+      throw Error('Solver changed while saving. Run it again.')
     if (summary.warning) throw Error(summary.warning)
     if (!summary.recording.anything) throw Error('No records select signals in mon.')
     const output = study.output
@@ -78,11 +80,8 @@ export function registerRuns({ studio, registrations, command }: Commands) {
     const inputs = Object.fromEntries(
       Object.entries(study.inputs).map(([key, value]) => [key, reference(vscode.Uri.parse(value))]),
     )
-    if (
-      [reference(solver), ...Object.values(inputs)].some(
-        (path) => fileKey(path) === fileKey(output),
-      )
-    )
+    const outputKey = fileKey(output)
+    if ([reference(solver), ...Object.values(inputs)].some((path) => fileKey(path) === outputKey))
       throw Error('output_file would replace an input.')
     const gridkit = gridkitOf(solver)
     const tab = vscode.window.tabGroups.activeTabGroup.activeTab?.input

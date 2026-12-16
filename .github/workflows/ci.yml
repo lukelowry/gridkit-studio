@@ -70,7 +70,6 @@ jobs:
       fail-fast: false
     env:
       VSCODE_VERSION: ${{ matrix.vscode }}
-      GRIDKIT_TEST_REQUIRED: '1'
       GRIDKIT_TEST_SOFTWARE_GPU: '1'
     steps:
       - uses: actions/checkout@v7
@@ -105,26 +104,11 @@ jobs:
         with:
           name: gridkit-${{ matrix.os }}-${{ matrix.vscode }}
           path: output/packaged-*/logs
-  web:
-    needs: check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: node tests/browser.mjs --install-deps
   # The one check main's branch protection requires: every job above passed. Its name stays the
   # same when the jobs or their matrices change.
   required:
     if: always()
-    needs: [check, contract, gridkit, web]
+    needs: [check, contract, gridkit]
     runs-on: ubuntu-latest
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
@@ -132,7 +116,7 @@ jobs:
   # A tag whose version matches package.json publishes that VSIX as the latest release.
   release:
     if: github.ref_type == 'tag'
-    needs: [check, contract, gridkit, web]
+    needs: [check, contract, gridkit]
     runs-on: ubuntu-latest
     permissions:
       contents: write

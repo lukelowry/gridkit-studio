@@ -56,7 +56,7 @@ let current: Theme | undefined
 const listeners = new Set<() => void>()
 let observer: MutationObserver | undefined
 
-export function theme(): Theme {
+function theme(): Theme {
   observe()
   if (current) return current
   const css = getComputedStyle(document.body)

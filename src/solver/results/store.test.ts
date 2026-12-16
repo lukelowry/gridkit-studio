@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -161,6 +161,42 @@ describe('the stores of the results files a worker reads', () => {
     expect(await folders()).toBe(1)
     await stores.release(await stores.create(path))
     expect(await folders()).toBe(1)
+  })
+
+  it('discards a corrupt timestamp without blocking other recordings or new runs', async () => {
+    const before = new Stores(root)
+    const valid = join(root, 'a.csv')
+    const damaged = join(root, 'b.csv')
+    await (await stored(before, valid, 4)).close()
+    const bad = await stored(before, damaged, 4)
+    await bad.close()
+    await writeFile(
+      join(bad.folder, 'manifest.json'),
+      JSON.stringify({ ...bad.manifest, stamp: { ...stamp(4), modified: 'bad time' } }),
+    )
+    const after = new Stores(root)
+    await after.sweep()
+    expect(await folders()).toBe(1)
+    expect(await after.find(damaged, stamp(4), 'case')).toBeUndefined()
+    const intact = await after.find(valid, stamp(4), 'case')
+    expect((await intact?.restore())?.header).toEqual(['time', 'Bus_A_Vm'])
+    await after.release(intact!)
+    await after.release(await stored(after, damaged, 4))
+  })
+
+  it('rejects a cached block pointing at another column', async () => {
+    const before = new Stores(root)
+    const path = join(root, 'a.csv')
+    const file = await stored(before, path, 2)
+    await file.close()
+    const index = join(file.folder, 'index.jsonl')
+    const text = await readFile(index, 'utf8')
+    await writeFile(index, text.replace('"fields":[16]', '"fields":[17]'))
+    const after = new Stores(root)
+    await after.sweep()
+    const found = await after.find(path, stamp(2), 'case')
+    await expect(found!.restore()).rejects.toMatchObject({ code: 'results-lost' })
+    await after.discard(found!)
   })
 
   it('sweeps all but the latest store of each output when a worker starts', async () => {

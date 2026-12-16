@@ -165,8 +165,7 @@ suite('Journeys', function () {
     session.channel('vertexColor', 'auto')
     assert.equal(session.mappings.vertexColor?.field, 'partition.group')
   })
-  test('a run of the solver file is followed live, then played', async function () {
-    if (!(await bench.gridkit())) this.skip()
+  test('a run of the solver file is followed live, then played', async () => {
     await bench.record(VM.table, [VM.field, 'Va'])
     bench.session.showMonitor(VM)
     await bench.writeSolver({ tmax: 2, dt_monitor: 0.001, events: [] })

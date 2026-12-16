@@ -1,6 +1,8 @@
 import type { RecordedField, TimeRange, ValueRange } from './data.js'
 import type { Revision } from './messages.js'
 
+export const PROGRAM = 'DynamicSimulation'
+
 /** Where GridKit runs: bundled WebAssembly, or an explicit installation on the workspace host. */
 export interface GridKit {
   /** The program a run starts, with the solver file as its only argument. */
@@ -9,10 +11,10 @@ export interface GridKit {
   readonly path: string
 }
 
-/** A running simulation, which the extension stops if the worker cannot. */
-export interface RuntimeProcess {
-  pid: number
-  executable: string
+export interface WasmAssets {
+  readonly worker: string
+  readonly module: string
+  readonly wasm: string
 }
 
 /** The fixed part of a results file read against a case, settled once its header is read. */

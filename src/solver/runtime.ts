@@ -1,16 +1,16 @@
 /** Native GridKit on the workspace host, with explicit installation selection. */
 import { type ChildProcess, type ChildProcessByStdio, execFile, spawn } from 'node:child_process'
-import { constants } from 'node:fs'
+import { constants, type Stats } from 'node:fs'
 import { access, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Readable } from 'node:stream'
 import { stripVTControlCharacters } from 'node:util'
 
-import type { GridKit, RuntimeProcess } from '../protocol/messages.js'
+import type { GridKit } from '../protocol/messages.js'
 import { alive } from '../protocol/processes.js'
-import { readSolverLine, type SolverLine } from './log.js'
-export const PROGRAM = 'DynamicSimulation'
+import { PROGRAM } from '../protocol/simulation.js'
+import { solverLog, type SolverMessage } from './log.js'
 const ASK_MS = 10_000
 export type Runtime =
   | { readonly kind: 'wasm'; readonly program: string }
@@ -79,10 +79,10 @@ export async function sweepOrphans(folder: string): Promise<void> {
   )
 }
 
-async function executableFile(path: string): Promise<boolean> {
+async function executableFile(path: string, info?: Stats): Promise<boolean> {
   try {
-    if (!(await stat(path)).isFile()) return false
-    await access(path, process.platform === 'win32' ? constants.F_OK : constants.X_OK)
+    if (!(info ?? (await stat(path))).isFile()) return false
+    if (process.platform !== 'win32') await access(path, constants.X_OK)
     return true
   } catch {
     return false
@@ -93,7 +93,7 @@ export async function runtimeOf({ program, path }: GridKit): Promise<Runtime> {
   if (!isAbsolute(path))
     throw new Error('GridKit Path must be resolved against the workspace before execution.')
   const info = await stat(path).catch(() => undefined)
-  if (info?.isFile() && (await executableFile(path)))
+  if (info && (await executableFile(path, info)))
     return { kind: 'installed', program: basename(path), path }
   if (!info?.isDirectory())
     throw new Error(`GridKit Path is not an executable or install directory: ${path}`)
@@ -104,12 +104,6 @@ export async function runtimeOf({ program, path }: GridKit): Promise<Runtime> {
     if (await executableFile(found)) return { kind: 'installed', program, path: found }
   throw new Error(`${program} was not found under ${path}. Check GridKit Studio: GridKit Path.`)
 }
-export async function available(gridkit: GridKit, signal?: AbortSignal): Promise<Runtime> {
-  signal?.throwIfAborted()
-  const runtime = await runtimeOf(gridkit)
-  signal?.throwIfAborted()
-  return runtime
-}
 function threads(env: NodeJS.ProcessEnv) {
   return {
     OMP_NUM_THREADS: env.OMP_NUM_THREADS ?? '1',
@@ -119,17 +113,17 @@ function threads(env: NodeJS.ProcessEnv) {
 const exited = (child: ChildProcess) => child.exitCode !== null || child.signalCode !== null
 
 /** Stops `child` and its descendants, then `child` alone if it is still running. */
-async function stopProcess(child: ChildProcess, owned: RuntimeProcess): Promise<void> {
+async function stopProcess(child: ChildProcess): Promise<void> {
   if (!child.pid || exited(child)) return
-  await terminateRuntime(owned).catch(() => {})
+  await terminateRuntime(child.pid).catch(() => {})
   if (!exited(child)) child.kill('SIGKILL')
 }
 
 export interface Launch {
   readonly signal: AbortSignal
-  readonly log: (text: string) => void
+  readonly log: (line: SolverMessage) => void
   /** Called with the process when it starts, and with nothing when it ends. */
-  readonly lifecycle?: (process?: RuntimeProcess) => void
+  readonly lifecycle?: (pid?: number) => void
   /** The folder where windows record runs that may outlive them. */
   readonly runs?: string
 }
@@ -155,29 +149,23 @@ export function launch(
     child = spawn(command, args, {
       cwd: folder,
       windowsHide: true,
-      detached: process.platform !== 'win32',
+      detached: outlives,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, ...threads(process.env) },
     })
   } catch (error) {
     throw unstarted(error as NodeJS.ErrnoException)
   }
-  const owned: RuntimeProcess = {
-    pid: child.pid ?? 0,
-    executable: command,
-  }
-  if (child.pid) lifecycle(owned)
+  if (child.pid) lifecycle(child.pid)
   // A native process group may outlive this window.
   const recorded =
     child.pid && runs && outlives
       ? recordRun(runs, child.pid).catch(() => async () => {})
       : undefined
   let writer: 'writing' | 'done' | 'stopped' = 'writing'
-  /** The first error GridKit printed, from its line or the next. GridKit also prints errors it
-   *  recovers from, so only the exit code decides failure. */
-  let nativeError: SolverLine | undefined
+  const output = solverLog(log)
   let cleanup: Promise<void> | undefined
-  const stop = () => (cleanup ??= stopProcess(child, owned))
+  const stop = () => (cleanup ??= stopProcess(child))
   const onAbort = () => {
     void stop()
   }
@@ -185,13 +173,7 @@ export function launch(
   if (signal.aborted) onAbort()
   for (const pipe of [child.stdout, child.stderr])
     createInterface({ input: pipe, crlfDelay: Infinity }).on('line', (line) => {
-      const text = stripVTControlCharacters(line)
-      if (!nativeError) {
-        if (/\[ERROR\]/i.test(text)) nativeError = readSolverLine(text)
-      } else if (!nativeError.text && text.trim())
-        // GridKit often prints the message on the line after [ERROR]: "\n\tInvalid device class".
-        nativeError = { level: 'error', text: text.trim() }
-      log(text)
+      output.line(stripVTControlCharacters(line))
     })
   const done = new Promise<void>((resolve, reject) => {
     child.once('error', (error: NodeJS.ErrnoException) =>
@@ -201,11 +183,12 @@ export function launch(
       writer = code === 0 && !signal.aborted ? 'done' : 'stopped'
       if (signal.aborted) reject(signal.reason)
       else if (code !== 0)
-        reject(new Error(nativeError?.text || `${runtime.program} exited with code ${code}.`))
+        reject(new Error(output.failure || `${runtime.program} exited with code ${code}.`))
       else resolve()
     })
   }).finally(async () => {
     if (writer === 'writing') writer = 'stopped'
+    output.flush()
     signal.removeEventListener('abort', onAbort)
     await cleanup
     await (
@@ -217,14 +200,14 @@ export function launch(
   return { done, stop, writer: () => writer }
 }
 
-/** Kills process `owned` and its descendants. The extension also calls it if the worker dies. */
-export async function terminateRuntime(owned: RuntimeProcess): Promise<void> {
-  if (!owned.pid) return
+/** Kills process `pid` and its descendants. The extension also calls it if the worker dies. */
+export async function terminateRuntime(pid: number): Promise<void> {
+  if (!pid) return
   if (process.platform === 'win32')
     await new Promise<void>((resolve) => {
       const child = spawn(
         join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'),
-        ['/PID', String(owned.pid), '/T', '/F'],
+        ['/PID', String(pid), '/T', '/F'],
         { windowsHide: true, stdio: 'ignore' },
       )
       child.once('error', () => resolve())
@@ -232,7 +215,7 @@ export async function terminateRuntime(owned: RuntimeProcess): Promise<void> {
     })
   else {
     try {
-      process.kill(-owned.pid, 'SIGKILL')
+      process.kill(-pid, 'SIGKILL')
     } catch {
       /* Already exited. */
     }

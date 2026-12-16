@@ -8,7 +8,7 @@ import * as vscode from 'vscode'
 
 import { Client } from '../../src/extension/client.js'
 import type { RunRequest } from '../../src/protocol/simulation.js'
-import { launchWasm } from '../../src/solver/wasm.js'
+import { launchWasm, prepareWasm } from '../../src/solver/wasm.js'
 
 export async function run() {
   const root = process.env.GRIDKIT_TEST_ROOT!
@@ -56,7 +56,7 @@ export async function run() {
       }),
     )
     request.text = await readFile(solver, 'utf8')
-    const execution = await launchWasm(request, assets, {
+    const execution = launchWasm(request, await prepareWasm(assets), {
       signal: controller.signal,
       log: () => {},
     })

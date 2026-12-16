@@ -14,22 +14,14 @@ import type {
   WorkerOptions,
 } from '../protocol/messages.js'
 import type { Handlers } from '../protocol/rpc.js'
-import { simulate, sweepOrphans } from '../solver/index.js'
-import { solverLine } from '../solver/log.js'
-import {
-  closed,
-  PROGRESS_MS,
-  ResultCache,
-  ResultsFile,
-  stampOf,
-  Stores,
-} from '../solver/results/index.js'
+import { ResultCache } from '../solver/results/cache.js'
+import { closed, ResultsFile } from '../solver/results/file.js'
+import { PROGRESS_MS } from '../solver/results/limits.js'
+import { stampOf } from '../solver/results/stamp.js'
+import { Stores } from '../solver/results/store.js'
+import { sweepOrphans } from '../solver/runtime.js'
+import { simulate } from '../solver/simulation.js'
 import { send } from './serve.js'
-
-/** Run output logged per LOG_MS, besides errors. The rest are only counted. */
-const LOG_LINES = 100
-const LOG_CHARS = 64 << 10
-const LOG_MS = 1000
 
 export function resultsFiles(
   options: WorkerOptions,
@@ -145,39 +137,6 @@ export function resultsFiles(
     }
   }
 
-  /** Logs a run's lines at their level. `flush` reports how many were omitted. */
-  function logger(uri: string) {
-    /** Whether GridKit has reported why the run stops. Later errors restate it while unwinding. */
-    let reported = false
-    let window = -Infinity
-    let lines = 0
-    let chars = 0
-    let dropped = 0
-    const flush = () => {
-      if (dropped)
-        send({ kind: 'log', uri, level: 'info', message: `${dropped} solver lines omitted.` })
-      dropped = 0
-    }
-    return {
-      line(text: string) {
-        const line = solverLine(text, reported)
-        if (!line) return
-        reported ||= line.level === 'error'
-        const now = performance.now()
-        if (now - window > LOG_MS) {
-          flush()
-          window = now
-          lines = chars = 0
-        }
-        chars += line.message.length
-        if (line.level === 'error' || (++lines <= LOG_LINES && chars <= LOG_CHARS))
-          send({ kind: 'log', uri, ...line })
-        else dropped++
-      },
-      flush,
-    }
-  }
-
   /** A failure to start throws, and the returned run states how it ended. */
   async function runCase(input: WorkerApi['run']['input'], signal: AbortSignal): Promise<Run> {
     const { kase } = latest(input)
@@ -188,7 +147,6 @@ export function resultsFiles(
       state: 'running',
     }
     runs++
-    const log = logger(input.uri)
     let report: ((now?: boolean) => void) | undefined
     try {
       send({ kind: 'run', run })
@@ -201,8 +159,8 @@ export function resultsFiles(
           report(true)
         },
         progress: () => report?.(),
-        log: log.line,
-        lifecycle: (process) => send({ kind: 'process', run: run.id, process }),
+        log: (line) => send({ kind: 'log', uri: input.uri, ...line }),
+        lifecycle: (pid) => send({ kind: 'process', run: run.id, pid }),
         ...(options.runs && { runs: options.runs }),
       })
       run.state = 'complete'
@@ -219,7 +177,6 @@ export function resultsFiles(
       if (defect(error)) send({ kind: 'log', level: 'error', message: detail(error) })
     } finally {
       runs--
-      log.flush()
       report?.(true)
       // Always send the final state, so the run never appears stuck.
       send({ kind: 'run', run })
@@ -233,7 +190,7 @@ export function resultsFiles(
     { results, path, solver, ...revision }: WorkerApi['open']['input'],
     signal: AbortSignal,
   ): Promise<Results> {
-    const { kase } = latest(revision)
+    const { kase, summary } = latest(revision)
     const now = stampOf(await stat(path, { bigint: true }))
     signal.throwIfAborted()
     const known = [...files].find(
@@ -247,7 +204,7 @@ export function resultsFiles(
     const reading = {
       revision,
       path,
-      binary: latest(revision).summary.study?.format === 'binary',
+      binary: summary.study?.format === 'binary',
       ...(solver && { solver }),
     }
     const stored = await stores.find(path, now, kase.version)

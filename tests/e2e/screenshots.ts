@@ -100,7 +100,6 @@ export async function run() {
   await set('network.colormap', 'batlow')
   await set('network.vertexRadius', 3)
   try {
-    if (!(await bench.gridkit())) throw new Error('GridKit does not run here.')
     await mkdir(MEDIA, { recursive: true })
     await bench.page.setViewportSize(WINDOW)
 

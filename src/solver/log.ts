@@ -1,7 +1,7 @@
 /** Parses GridKit's output lines for Studio's log: a level, and the text without the
  *  `[LEVEL][…][…]` prefix. The text is kept verbatim. */
 
-export interface SolverLine {
+interface SolverLine {
   level: 'error' | 'warn' | 'info' | 'debug'
   text: string
 }
@@ -10,7 +10,7 @@ export interface SolverLine {
 const LINE_CHARS = 4096
 
 /** `line` truncated at LINE_CHARS, noting how many characters were cut. */
-export const clipped = (line: string) =>
+const clipped = (line: string) =>
   line.length <= LINE_CHARS
     ? line
     : `${line.slice(0, LINE_CHARS)}… (${(line.length - LINE_CHARS).toLocaleString()} more characters)`
@@ -28,19 +28,60 @@ export function readSolverLine(raw: string): SolverLine {
     : { level: 'info', text: raw.trim() }
 }
 
-/** A run's line for Studio's log, with the raw line when it differs, or undefined for a blank
- *  line. Later errors restate the first as GridKit unwinds, so once one is `reported` they are
- *  logged as debug. */
-export function solverLine(
-  raw: string,
-  reported: boolean,
-): { level: SolverLine['level']; message: string; raw?: string } | undefined {
-  const line = clipped(raw)
-  const { level, text } = readSolverLine(line)
-  if (!text) return undefined
+/** Bound log traffic before lines enter either worker queue. */
+const LOG_LINES = 100
+const LOG_CHARS = 64 << 10
+const LOG_MS = 1000
+
+export interface SolverMessage {
+  level: SolverLine['level']
+  message: string
+  raw?: string
+}
+
+/** GridKit sometimes prints a reason on the line after [ERROR]. Keep the first reason,
+ *  even when later messages repeat it. Only a failed exit makes it a run failure. */
+export function solverLog(send: (message: SolverMessage) => void) {
+  let failure: string | undefined
+  let window = -Infinity
+  let lines = 0
+  let chars = 0
+  let dropped = 0
+  const flush = () => {
+    if (dropped) send({ level: 'info', message: `${dropped} solver lines omitted.` })
+    dropped = 0
+  }
   return {
-    level: level === 'error' && reported ? 'debug' : level,
-    message: text,
-    ...(text !== line.trim() && { raw: line }),
+    get failure() {
+      return failure
+    },
+    flush,
+    line(raw: string) {
+      const line = clipped(raw)
+      const { level, text } = readSolverLine(line)
+      if (!text) {
+        if (level === 'error') failure ??= ''
+        return
+      }
+      const error = level === 'error' || failure === ''
+      const first = error && !failure
+      if (first) failure = text
+      const now = performance.now()
+      if (now - window > LOG_MS) {
+        flush()
+        window = now
+        lines = chars = 0
+      }
+      chars += line.length
+      if (!first && (++lines > LOG_LINES || chars > LOG_CHARS)) {
+        dropped++
+        return
+      }
+      send({
+        level: first ? 'error' : error ? 'debug' : level,
+        message: text,
+        ...(text !== line.trim() && { raw: line }),
+      })
+    },
   }
 }

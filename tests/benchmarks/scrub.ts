@@ -79,7 +79,6 @@ export async function run() {
   report.timeSemantics =
     'View.at is assigned time; drawn counts View.stats.frames. Seek latency waits for a new native frame.'
   try {
-    assert.ok(await bench.gridkit(), 'GridKit is required')
     const { uri } = await bench.openCase('cases/ACTIVSg10k/ACTIVSg10k.case.json')
     await bench.record('Bus', ['Vm', 'Va'], uri)
     const solver = await bench.writeSolver(

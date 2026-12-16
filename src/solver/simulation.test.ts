@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
+import { caseless } from '../platform/host.js'
 import { turn } from './simulation.js'
 
 /** Lets every pending callback run. */
 const flush = () => new Promise((resolve) => setTimeout(resolve))
-
-/** Whether this platform's file system is case-insensitive. */
-const caseless = process.platform === 'win32' || process.platform === 'darwin'
 
 describe('runs that write one file', () => {
   it('take turns, each waiting for every run before it, however soon one ends', async () => {

@@ -17,9 +17,9 @@ it.each([
     const read = (file: string) => readFile('cases/' + name + '/' + file)
     const text = await readFile('cases/' + name + '/' + name + '.solver.json', 'utf8')
     const study = readSolver(text)
-    const model = study.inputs.get('system_model_file')!
+    const model = study.inputs.system_model_file!
     const base = await Case.parse(await read(model), catalog)
-    const options = { ...study, model, text, inputs: Object.fromEntries(study.inputs) }
+    const options = { ...study, model, text }
     const { kase, warning } = await overlay(base, options, read)
     expect(warning).toBeUndefined()
     const table = kase.columns().tables.get('Bus')!

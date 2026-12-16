@@ -37,8 +37,6 @@ export async function suites({ timeout, load, afterEach, afterAll }: Suites): Pr
       .on('pending', () => pending++)
       .on('pass', () => passed++),
   )
-  // A required run allows no skips, so the GridKit suites cannot pass by skipping.
-  if (process.env.GRIDKIT_TEST_REQUIRED === '1' && (pending || !passed))
-    throw new Error(`Required suites: ${pending} skipped, ${passed} passed.`)
+  if (pending || !passed) throw new Error(`Required suites: ${pending} skipped, ${passed} passed.`)
   if (failures) throw new Error(failures + (failures === 1 ? ' test' : ' tests') + ' failed.')
 }

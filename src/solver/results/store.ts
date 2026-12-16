@@ -1,4 +1,6 @@
 /** On-disk result blocks, committed by one atomic manifest write. */
+import { z } from 'zod'
+
 import { randomUUID } from '../../platform/crypto.js'
 import {
   type FileHandle,
@@ -10,12 +12,10 @@ import {
   rm,
   writeFile,
 } from '../../platform/files.js'
-import { alive, caseless, owner as ownerId } from '../../platform/host.js'
-import { dirname, join, resolve } from '../../platform/path.js'
-import type { TimeRange } from '../../protocol/data.js'
+import { alive, owner as ownerId } from '../../platform/host.js'
+import { dirname, join } from '../../platform/path.js'
 import { problem } from '../../protocol/errors.js'
-import type { LongColumns } from './csv.js'
-import { same, type Stamp } from './stamp.js'
+import { fileKey, same, type Stamp } from './stamp.js'
 
 export interface FrameBlock {
   readonly first: number
@@ -38,32 +38,31 @@ export interface RawIndex {
   readonly at: number
   readonly fields: readonly number[]
 }
-/** A store's committed state. A sweep reads it for every store, so it stays small. */
-export interface Manifest {
-  readonly format: typeof FORMAT
-  readonly path: string
-  readonly stamp: Stamp
-  readonly read: number
-  readonly fingerprint: string
-  /** Column positions for a file in GridKit's long layout (one row per variable and sample). */
-  readonly long?: LongColumns
-  readonly frames: number
-  readonly domain: TimeRange
-  readonly domains: Record<string, Record<string, TimeRange>>
-  readonly complete: boolean
-  readonly rows: readonly number[]
-  readonly rawBytes: number
-  readonly indexBytes: number
-}
+/** Validate each entry before it can participate in the startup sweep. */
+const count = z.int().nonnegative()
+const timestamp = z.string().regex(/^-?\d{1,24}$/)
+const range = z.tuple([z.number(), z.number()]).readonly()
+const manifestSchema = z.object({
+  format: z.literal(FORMAT),
+  path: z.string().min(1),
+  stamp: z.object({ file: z.string(), size: count, modified: timestamp, changed: timestamp }),
+  read: count,
+  fingerprint: z.string(),
+  long: z.object({ at: z.array(count).readonly(), width: count }).optional(),
+  frames: count,
+  domain: range,
+  domains: z.record(z.string(), z.record(z.string(), range)),
+  complete: z.boolean(),
+  rows: z.array(count).readonly(),
+  rawBytes: count,
+  indexBytes: count,
+})
+type Manifest = z.infer<typeof manifestSchema>
 /** The state a resumed read needs, kept apart from the manifest because it grows with the file. */
 interface Resume {
   readonly header: readonly string[]
 }
 export type Checkpoint = Omit<Manifest, 'format' | 'rows' | 'rawBytes' | 'indexBytes'> & Resume
-export function fileKey(path: string): string {
-  const full = resolve(path)
-  return caseless ? full.toLowerCase() : full
-}
 const missing = (error: unknown) => (error as { code?: unknown } | null)?.code === 'ENOENT'
 async function readAll(file: FileHandle, bytes: Uint8Array, position: number): Promise<void> {
   for (let read = 0; read < bytes.length;) {
@@ -89,16 +88,7 @@ const removeFolder = (folder: string) =>
   rm(folder, { recursive: true, force: true }).catch(() => {})
 async function manifestOf(folder: string): Promise<Manifest | undefined> {
   try {
-    const manifest = JSON.parse(await readFile(join(folder, 'manifest.json'), 'utf8')) as Manifest
-    if (
-      manifest.format !== FORMAT ||
-      !Array.isArray(manifest.rows) ||
-      ![manifest.read, manifest.frames, manifest.rawBytes, manifest.indexBytes].every(
-        (value) => Number.isSafeInteger(value) && value >= 0,
-      )
-    )
-      return undefined
-    return manifest
+    return manifestSchema.parse(JSON.parse(await readFile(join(folder, 'manifest.json'), 'utf8')))
   } catch {
     return undefined
   }
@@ -185,15 +175,18 @@ export class Store {
       throw error
     }
     if (
+      !resume ||
       resume.read !== manifest.read ||
       resume.frames !== manifest.frames ||
-      !Array.isArray(resume.header)
+      !Array.isArray(resume.header) ||
+      !resume.header.every((name) => typeof name === 'string')
     )
       throw lost('A results store was only partly written.')
     const bytes = new Uint8Array(manifest.indexBytes)
     await readAll(files[1], bytes, 0)
     this.raw.length = 0
     let expected = 0
+    let offset = 0
     try {
       for (const line of new TextDecoder().decode(bytes).split('\n')) {
         if (!line) continue
@@ -208,15 +201,24 @@ export class Store {
           index.end < index.start
         )
           throw new Error('Invalid results block index.')
-        if (index.kind === 'raw') {
-          if (index.first !== expected || index.fields.length !== this.#rows.length)
-            throw new Error('Results block index is not consecutive.')
-          expected += index.count
-          this.raw.push(index)
-        } else throw new Error('Unknown results index record.')
+        if (
+          index.kind !== 'raw' ||
+          index.first !== expected ||
+          index.at !== offset ||
+          !Array.isArray(index.fields) ||
+          index.fields.length !== this.#rows.length
+        )
+          throw new Error('Results block index is not consecutive.')
+        offset += index.count * 8
+        for (let i = 0; i < this.#rows.length; i++) {
+          if (index.fields[i] !== offset) throw new Error('Invalid results column offset.')
+          offset += index.count * this.#rows[i]! * 8
+        }
+        expected += index.count
+        this.raw.push(index)
       }
-      if (expected !== manifest.frames)
-        throw new Error('Results checkpoint has a different frame count.')
+      if (expected !== manifest.frames || offset !== manifest.rawBytes)
+        throw new Error('Results checkpoint does not match the stored frames.')
     } catch (error) {
       throw lost('A results store is damaged.', error)
     }

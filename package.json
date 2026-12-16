@@ -1,7 +1,7 @@
 {
   "name": "gridkit-studio",
   "displayName": "GridKit Studio",
-  "version": "1.0.0",
+  "version": "0.10.0",
   "description": "View and simulate GridKit power-system cases in VS Code.",
   "publisher": "lukelowery",
   "author": "Luke Lowery",

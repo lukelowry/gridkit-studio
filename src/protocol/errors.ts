@@ -6,7 +6,7 @@ import type { LatkitError } from 'latkit'
 import type { SourceRange } from './messages.js'
 
 /** Why a request failed: one of Studio's codes, or latkit's. */
-export type Code =
+type Code =
   /** The caller cancelled; not an error. */
   | 'cancelled'
   /** A newer revision replaced the one requested; not an error. */
@@ -41,7 +41,7 @@ export interface Problem {
   readonly problems?: readonly Placed[]
 }
 
-export interface Placed {
+interface Placed {
   readonly message: string
   readonly range: SourceRange
 }

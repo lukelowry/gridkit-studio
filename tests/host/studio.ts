@@ -7,10 +7,8 @@ import { basename, join } from 'node:path'
 
 import * as vscode from 'vscode'
 
-import { gridkitOf } from '../../src/extension/settings.js'
 import { contextKey } from '../../src/protocol/ids.js'
 import type { Run } from '../../src/protocol/messages.js'
-import { available } from '../../src/solver/index.js'
 import type { Session } from '../../src/workspace/session.js'
 import type { Studio } from '../../src/workspace/studio.js'
 import { type Keys, type Manifest, Menus } from '../menus.js'
@@ -271,17 +269,6 @@ export class Bench {
       ),
       isWorkspaceTrusted: vscode.workspace.isTrusted,
     }
-  }
-
-  /** Whether GridKit is available (bundled WASM or a native install); throws when
-   *  GRIDKIT_TEST_REQUIRED is set and it is not. */
-  async gridkit(): Promise<boolean> {
-    const runtime = available(gridkitOf(this.uri))
-    if (process.env.GRIDKIT_TEST_REQUIRED === '1') await runtime
-    return runtime.then(
-      () => true,
-      () => false,
-    )
   }
 
   async copy(path: string, name = basename(path)): Promise<vscode.Uri> {

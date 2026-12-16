@@ -19,9 +19,8 @@ suite('Runs', function () {
   this.timeout(120_000)
   let host: Bench
 
-  suiteSetup(async function () {
+  suiteSetup(async () => {
     host = await bench()
-    if (!(await host.gridkit())) this.skip()
   })
   setup(async () => {
     await host.reset()

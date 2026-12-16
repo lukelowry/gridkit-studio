@@ -7,7 +7,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import type { GridKit } from '../protocol/simulation.js'
-import { launch, PROGRAM, recordRun, runtimeOf, sweepOrphans } from './runtime.js'
+import { PROGRAM } from '../protocol/simulation.js'
+import { launch, recordRun, runtimeOf, sweepOrphans } from './runtime.js'
 
 const exe = (name: string) => (process.platform === 'win32' ? name + '.exe' : name)
 /** Empty installation selects the bundled solver. */

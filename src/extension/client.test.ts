@@ -33,7 +33,7 @@ parentPort.on('message', (message) => {
     return parentPort.postMessage({
       kind: 'process',
       run: message.input.run,
-      process: { pid: message.input.pid, executable: 'node' },
+      pid: message.input.pid,
     })
   parentPort.postMessage({ kind: 'reply', id: message.id, value: 'ok' })
 })

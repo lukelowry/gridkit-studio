@@ -1,5 +1,5 @@
 /** Per-case view benchmarks inside VS Code: first frames and interaction latency, plus a 1 s live
- *  simulation, playback, plots and export when GridKit is available. Read by compare.mjs. */
+ *  simulation, playback, plots and export. Read by compare.mjs. */
 
 import assert from 'node:assert/strict'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
@@ -180,9 +180,8 @@ export async function run() {
   for (const [key, value] of Object.entries(STILL)) await settings.update(key, value, global)
   const workbench = vscode.workspace.getConfiguration('workbench')
   await workbench.update('reduceMotion', 'on', global)
-  const gridkit = await bench.gridkit()
   /** compare.mjs only compares runs on the same GridKit build. */
-  const build = gridkit ? await bench.gridkitBuild() : undefined
+  const build = await bench.gridkitBuild()
   await simpleDialog(true)
   try {
     for (const [path, buses] of CASES) {
@@ -335,8 +334,6 @@ export async function run() {
         done: (i) =>
           table.locator(`.cell[data-row="${i % 2 ? 0 : counts.Bus! - 1}"]:focus`).waitFor(),
       })
-
-      if (!gridkit) continue
 
       // ── One second of live simulation ──
       await bench.record('Bus', ['Vm'], uri)

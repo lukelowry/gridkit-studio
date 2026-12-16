@@ -1,17 +1,18 @@
 /** Runs GridKit on a solver file in its folder, as a shell would, and reads the output live. */
 
-import { applyEdits, modify } from 'jsonc-parser'
-
 import type { Case } from '../model/case.js'
 import { randomUUID } from '../platform/crypto.js'
 import { mkdir, rename, rm, writeFile } from '../platform/files.js'
 import { lockOutput } from '../platform/host.js'
 import { basename, dirname } from '../platform/path.js'
 import { checkOutput } from '../platform/solver.js'
-import type { RunRequest } from '../protocol/simulation.js'
-import { fileKey, ResultsFile, type Stores } from './results/index.js'
-import { available, type Launch, launch } from './runtime.js'
-import { launchWasm, solverBytes, type WasmAssets } from './wasm.js'
+import type { RunRequest, WasmAssets } from '../protocol/simulation.js'
+import { ResultsFile } from './results/file.js'
+import { fileKey } from './results/stamp.js'
+import type { Stores } from './results/store.js'
+import { type Launch, launch, runtimeOf } from './runtime.js'
+import { stageSolver } from './stage.js'
+import { launchWasm, prepareWasm } from './wasm.js'
 
 interface RunContext extends Launch {
   readonly wasm?: WasmAssets
@@ -63,12 +64,11 @@ export async function simulate(
   const { solver, output, gridkit, tmax } = request
   // Resolve the runtime before touching anything, so a run that cannot start leaves the previous
   // output intact.
-  const runtime = await available(gridkit, context.signal)
-  if (runtime.kind === 'wasm') {
-    if (!context.wasm) throw new Error('The included GridKit solver is missing.')
-    await solverBytes(context.wasm.wasm)
-    context.signal.throwIfAborted()
-  }
+  context.signal.throwIfAborted()
+  const selected = await runtimeOf(gridkit)
+  const runtime =
+    selected.kind === 'wasm' ? { ...selected, assets: await prepareWasm(context.wasm) } : selected
+  context.signal.throwIfAborted()
   const end = await turn(output, context.signal)
   const draft = output + '.' + randomUUID() + '.part'
   const staged = solver + '.' + randomUUID() + '.json'
@@ -79,10 +79,7 @@ export async function simulate(
     await mkdir(dirname(output), { recursive: true })
     await checkOutput(output, [solver, ...Object.values(request.inputs)])
     if (runtime.kind !== 'wasm')
-      await writeFile(
-        staged,
-        applyEdits(request.text, modify(request.text, ['output_file'], draft, {})),
-      )
+      await writeFile(staged, stageSolver(request.text, draft, request.inputs))
     const file = new ResultsFile(kase, await stores.create(output), {
       revision: request,
       binary: request.format === 'binary',
@@ -93,10 +90,14 @@ export async function simulate(
     context.reading(file)
     const process =
       runtime.kind === 'wasm'
-        ? await launchWasm({ ...request, output: draft }, context.wasm!, context)
+        ? launchWasm(
+            { text: request.text, inputs: request.inputs, output: draft },
+            runtime.assets,
+            context,
+          )
         : launch(runtime, staged, context)
     try {
-      // A quick rerun can keep the same file stamp. Wait for WASM to open its new output.
+      // WASM opens its device after loading the inputs. Wait for it before polling the file.
       if ('started' in process) await process.started
       // A stopped run's output is still read to the end. Only retiring the results stops reading.
       await file.use(undefined, (signal) =>

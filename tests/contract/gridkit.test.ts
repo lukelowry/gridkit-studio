@@ -13,10 +13,12 @@ import { readSolver } from '../../src/gridkit/solver-file.js'
 import { Case } from '../../src/model/case.js'
 import { diagnose } from '../../src/model/issues.js'
 import type { TimeRange } from '../../src/protocol/data.js'
-import type { GridKit, RunRequest, RuntimeProcess } from '../../src/protocol/messages.js'
-import { available, PROGRAM, simulate } from '../../src/solver/index.js'
-import { type ResultsFile, Stores } from '../../src/solver/results/index.js'
-import type { Runtime } from '../../src/solver/runtime.js'
+import type { GridKit, RunRequest } from '../../src/protocol/messages.js'
+import { PROGRAM } from '../../src/protocol/simulation.js'
+import type { ResultsFile } from '../../src/solver/results/file.js'
+import { Stores } from '../../src/solver/results/store.js'
+import { type Runtime, runtimeOf } from '../../src/solver/runtime.js'
+import { simulate } from '../../src/solver/simulation.js'
 import { withMons } from '../mons.js'
 
 const gridkit: GridKit = {
@@ -47,7 +49,7 @@ describe("GridKit's programs on solver files", () => {
     stores = new Stores(join(root, 'stores'))
     console.log('Simulation folders:', root)
     // Missing GridKit fails the suite once, here.
-    runtime = await available(gridkit)
+    runtime = await runtimeOf(gridkit)
     console.log('GridKit runs', runtime)
   })
 
@@ -115,12 +117,12 @@ describe("GridKit's programs on solver files", () => {
       text: solverText,
       format: study.format,
       inputs: Object.fromEntries(
-        [...study.inputs].map(([key, path]) => [key, resolve(folder, path)]),
+        Object.entries(study.inputs).map(([key, path]) => [key, resolve(folder, path)]),
       ),
       tmax: study.tmax,
       gridkit: using,
     }
-    let spawned: RuntimeProcess | undefined
+    let spawned: number | undefined
     let released = false
     let resultsFile: ResultsFile | undefined
     const controller = new AbortController()
@@ -130,8 +132,8 @@ describe("GridKit's programs on solver files", () => {
       reading: (file) => (resultsFile = file),
       progress: async () => progress((reason) => controller.abort(reason)),
       log: () => {},
-      lifecycle: (process) => {
-        if (process) spawned = process
+      lifecycle: (pid) => {
+        if (pid) spawned = pid
         else released = true
       },
     })
@@ -202,6 +204,7 @@ describe("GridKit's programs on solver files", () => {
       )
       const results = await done
       const info = { ...results.layout, ...results.progress }
+      expect(results.store.manifest?.complete).toBe(true)
       expect(released()).toBe(true)
       await access(join(folder, 'output', 'out.csv'))
       expect(info.domain[0]).toBe(0)
@@ -316,30 +319,25 @@ describe("GridKit's programs on solver files", () => {
     await access(join(execution.folder, 'monitor data', 'voltage.csv'))
   })
 
-  it.skipIf(!!gridkit.path)(
-    'runs binary wide output and exports readable CSV',
-    async ({ signal }) => {
-      const run1 = await run(
-        'binary',
-        'IEEE39',
-        {
-          output_format: 'binary',
-          output_file: 'output.bin',
-          tmax: 0.05,
-          dt_monitor: 0.01,
-          events: [],
-        },
-        signal,
-      )
-      const file = await run1.done
-      const csv = join(run1.folder, 'copy.csv')
-      await file.exportCsv(csv)
-      expect((await readFile(csv, 'utf8')).trim().split('\n')).toHaveLength(
-        file.progress.frames + 1,
-      )
-      expect(file.progress.domain[1]).toBeCloseTo(0.05)
-    },
-  )
+  it('runs binary wide output and exports readable CSV', async ({ signal }) => {
+    const run1 = await run(
+      'binary',
+      'IEEE39',
+      {
+        output_format: 'binary',
+        output_file: 'output.bin',
+        tmax: 0.05,
+        dt_monitor: 0.01,
+        events: [],
+      },
+      signal,
+    )
+    const file = await run1.done
+    const csv = join(run1.folder, 'copy.csv')
+    await file.exportCsv(csv)
+    expect((await readFile(csv, 'utf8')).trim().split('\n')).toHaveLength(file.progress.frames + 1)
+    expect(file.progress.domain[1]).toBeCloseTo(0.05)
+  })
   it('stages a reference file and reads the output back for comparison', async ({ signal }) => {
     const study = { output_file: 'out.csv', tmax: 0.05, dt_monitor: 0.01, events: [] }
     const reference = await run('reference', 'IEEE39', study, signal)
@@ -359,7 +357,7 @@ describe("GridKit's programs on solver files", () => {
     expect(await readFile(reference.request.output)).toEqual(bytes)
   })
 
-  it.skipIf(!!gridkit.path)('rejects a missing state file', async ({ signal }) => {
+  it('rejects a missing state file', async ({ signal }) => {
     const execution = await run(
       'state input',
       'IEEE39',
@@ -374,25 +372,22 @@ describe("GridKit's programs on solver files", () => {
     await expect(execution.done).rejects.toThrow(/start\.state\.json|no .*csv/i)
   })
 
-  it.skipIf(!!gridkit.path)(
-    'refuses an output that would overwrite a case input',
-    async ({ signal }) => {
-      const execution = await run(
-        'input collision',
-        'IEEE39',
-        {
-          output_file: 'IEEE39.case.json',
-          tmax: 0.05,
-          dt_monitor: 0.01,
-          events: [],
-        },
-        signal,
-      )
-      const source = listing(await readFile('cases/IEEE39/IEEE39.case.json', 'utf8'), ['Vm'])
-      await expect(execution.done).rejects.toThrow('refers to an input')
-      expect(await readFile(execution.request.output, 'utf8')).toBe(source)
-    },
-  )
+  it('refuses an output that would overwrite a case input', async ({ signal }) => {
+    const execution = await run(
+      'input collision',
+      'IEEE39',
+      {
+        output_file: 'IEEE39.case.json',
+        tmax: 0.05,
+        dt_monitor: 0.01,
+        events: [],
+      },
+      signal,
+    )
+    const source = listing(await readFile('cases/IEEE39/IEEE39.case.json', 'utf8'), ['Vm'])
+    await expect(execution.done).rejects.toThrow('refers to an input')
+    expect(await readFile(execution.request.output, 'utf8')).toBe(source)
+  })
 
   it("reads GridKit's long layout as it reads its wide one, an event's samples and all", async ({
     signal,
@@ -439,6 +434,19 @@ describe("GridKit's programs on solver files", () => {
     }
     const out = join(folder, 'out.csv')
     const written = await readFile(out, 'utf8')
+    const ambiguous = request.text.replace('{', '{"output_file":"IEEE39.case.json",')
+    const original = await readFile(request.inputs.system_model_file!, 'utf8')
+    await expect(
+      simulate(first.kase, { ...request, text: ambiguous, results: randomUUID() }, stores, {
+        wasm,
+        signal,
+        reading: () => {},
+        progress: () => {},
+        log: () => {},
+      }),
+    ).rejects.toThrow('Duplicate output_file')
+    expect(await readFile(out, 'utf8')).toBe(written)
+    expect(await readFile(request.inputs.system_model_file!, 'utf8')).toBe(original)
     // A missing GridKit starts nothing, and the previous output is untouched.
     await expect(
       simulate(
@@ -563,6 +571,7 @@ describe("GridKit's programs on solver files", () => {
     expect(released()).toBe(true)
     // Reads everything GridKit wrote before it stopped, not only up to the cancellation.
     const results = resultsFile()!
+    expect(results.store.manifest).toBeUndefined()
     expect(results.layout.path).toBe(request.output)
     expect(results.progress.growing).toBe(false)
     expect(results.progress.error).toBeUndefined()
@@ -573,7 +582,7 @@ describe("GridKit's programs on solver files", () => {
     const copy = await readFile(exported, 'utf8')
     await expect(access(request.output)).rejects.toThrow()
     expect(copy.split('\n').length - 2).toBe(results.progress.frames)
-    if (runtime.kind === 'installed') expect(() => process.kill(spawned()!.pid, 0)).toThrow()
+    if (runtime.kind === 'installed') expect(() => process.kill(spawned()!, 0)).toThrow()
     else expect(spawned()).toBeUndefined()
   })
 })

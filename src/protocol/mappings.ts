@@ -29,7 +29,7 @@ export type Channel = keyof typeof CHANNELS
 const ALL = Object.keys(CHANNELS) as Channel[]
 
 /** A field mapped to a channel, over `range` or, without one, over the field's own values. */
-export interface Mapping extends Field {
+interface Mapping extends Field {
   readonly range?: ValueRange
 }
 

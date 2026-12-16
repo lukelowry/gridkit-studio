@@ -1,9 +1,9 @@
 /** GridKit WASM. Only prepared inputs and explicit monitor outputs enter its filesystem. */
-import { applyEdits, modify } from 'jsonc-parser'
-
 import { readFile } from '../platform/files.js'
 import { cleanLog, loadFactory, outputFile } from '../platform/solver.js'
 import { finish, port, workerData } from '../platform/worker.js'
+import { PROGRAM } from '../protocol/simulation.js'
+import { solverLog } from '../solver/log.js'
 import type { WasmEvent, WasmInput } from '../solver/wasm.js'
 
 interface Stream {
@@ -55,21 +55,18 @@ type Factory = (options: {
   ): object
 }) => Promise<GridKitModule>
 
-const { request, module, wasm, stop } = workerData as WasmInput
+const { text, inputs, output, virtual, module, wasm, stop } = workerData as WasmInput
 const send = (event: WasmEvent) => port.postMessage(event)
 const files: Awaited<ReturnType<typeof outputFile>>[] = []
-let errorLine = ''
+const logger = solverLog((line) => send({ kind: 'log', line }))
 /** Throws once the run is asked to stop. Thrown from a write or print, it unwinds `callMain`, and
  *  the files close as the worker exits. */
 const checkStop = () => {
   if (stop && Atomics.load(stop, 0)) throw new Error('GridKit was stopped.')
 }
-/** Forwards each line GridKit prints to the run's log, which rate-limits them. */
 const log = (text: string) => {
   checkStop()
-  text = cleanLog(text)
-  if (/\[ERROR\]/i.test(text)) errorLine = text
-  send({ kind: 'log', text })
+  logger.line(cleanLog(text))
 }
 
 try {
@@ -91,19 +88,12 @@ try {
   FS.mkdirTree('/run/input')
   FS.mkdirTree('/run/output')
   FS.chdir('/run')
-  let studyText = request.text
-  const setStudy = (key: string, value: string) => {
-    studyText = applyEdits(studyText, modify(studyText, [key], value, {}))
-  }
-  for (const [i, [key, path]] of Object.entries(request.inputs).entries()) {
+  for (const { path, source } of inputs) {
     checkStop()
-    const staged = '/run/input/' + i + '.json'
-    FS.writeFile(staged, await readFile(path))
-    setStudy(key, staged)
+    FS.writeFile(path, await readFile(source))
   }
-  const virtual = '/run/output/monitor'
   const device = FS.makedev(64, 1)
-  const disk = await outputFile(request.output)
+  const disk = await outputFile(output)
   files.push(disk)
   FS.registerDevice(device, {
     open(stream) {
@@ -141,8 +131,7 @@ try {
     },
   })
   FS.mkdev(virtual, device)
-  setStudy('output_file', virtual)
-  FS.writeFile('/run/study.json', studyText)
+  FS.writeFile('/run/study.json', text)
   let status: number
   try {
     status = gridkit.callMain(['/run/study.json'])
@@ -153,11 +142,16 @@ try {
   send({
     kind: 'exit',
     status,
-    ...(status && { message: errorLine || `DynamicSimulation exited with code ${status}.` }),
+    ...(status && { message: logger.failure || `${PROGRAM} exited with code ${status}.` }),
   })
 } catch (error) {
-  send({ kind: 'exit', status: 1, message: error instanceof Error ? error.message : String(error) })
+  send({
+    kind: 'exit',
+    status: 1,
+    message: logger.failure || (error instanceof Error ? error.message : String(error)),
+  })
 } finally {
+  logger.flush()
   for (const file of files) file.dispose()
   finish()
 }

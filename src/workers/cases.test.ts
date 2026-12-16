@@ -61,7 +61,6 @@ describe("the worker's case files", () => {
         model: rig.uri,
         inputs: { state_file: pathToFileURL(path).href },
         format: 'csv',
-        layout: 'wide',
         tmax: 1,
         text: '{}',
       } as const

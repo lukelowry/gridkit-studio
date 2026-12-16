@@ -4,6 +4,7 @@
 import { type ColormapName, colormaps } from 'latkit'
 
 import { BASEMAP_IDS, BASEMAPS } from './basemaps.js'
+import { PROGRAM } from './simulation.js'
 
 type Scope = 'resource' | 'machine-overridable' | 'window'
 
@@ -148,10 +149,7 @@ export const SETTINGS = {
     ),
   ),
   gridkitProgram: machine(
-    text(
-      'DynamicSimulation',
-      'Executable name to use when GridKit Path is an installation directory.',
-    ),
+    text(PROGRAM, 'Executable name to use when GridKit Path is an installation directory.'),
   ),
   resultCacheMiB: windowed(
     num(

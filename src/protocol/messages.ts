@@ -3,7 +3,7 @@
 import type { Camera, Id } from 'latkit'
 
 import type { CaseDefinition, Element, Entity, Field } from './document.js'
-export type { Element, Entity } from './document.js'
+export type { Element } from './document.js'
 import type { ResolvedStudy } from '../gridkit/solver-file.js'
 import type {
   CaseRowsCursor,
@@ -23,14 +23,7 @@ import type { CameraCommand } from './ids.js'
 import type { Mappings } from './mappings.js'
 import type { Cancel, Reply, Request } from './rpc.js'
 import type { ExportSettings, ViewSettings } from './settings.js'
-import type {
-  Results,
-  ResultsLayout,
-  ResultsProgress,
-  Run,
-  RunRequest,
-  RuntimeProcess,
-} from './simulation.js'
+import type { Results, ResultsLayout, ResultsProgress, Run, RunRequest } from './simulation.js'
 import type { ClockState } from './transport.js'
 export type {
   GridKit,
@@ -39,7 +32,6 @@ export type {
   ResultsProgress,
   Run,
   RunRequest,
-  RuntimeProcess,
 } from './simulation.js'
 
 export type Value = number | string | boolean | null | readonly Value[]
@@ -81,7 +73,7 @@ export interface Summary extends Revision {
   }
 }
 
-export interface Memory {
+interface Memory {
   heapUsed: number
   arrayBuffers: number
 }
@@ -95,7 +87,7 @@ export type Source = { readonly revision: Revision } | OfResults
 
 export interface WorkerOptions {
   readonly wasmPath: string
-  readonly solver?: { readonly worker: string; readonly module: string; readonly wasm: string }
+  readonly solver?: import('./simulation.js').WasmAssets
   /** Bytes of unreferenced results files kept open so they reopen instantly. */
   readonly cacheBytes: number
   /** The folder of decoded results files, which a reopened window reads from. */
@@ -160,7 +152,7 @@ export interface WorkerApi {
 
 export type WorkerEvent =
   /** The GridKit process started by run `run`, or none once it ends. */
-  | { kind: 'process'; run: string; process?: RuntimeProcess }
+  | { kind: 'process'; run: string; pid?: number }
   | { kind: 'run'; run: Run }
   /** The worker dropped the results because their cached file no longer reads. */
   | { kind: 'lost'; uri: string; results: string }

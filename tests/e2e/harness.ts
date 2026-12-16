@@ -10,7 +10,7 @@ import * as vscode from 'vscode'
 import { gridkitOf } from '../../src/extension/settings.js'
 import type { Results, ViewKind } from '../../src/protocol/messages.js'
 import { monitorWith } from '../../src/protocol/monitors.js'
-import { available } from '../../src/solver/index.js'
+import { runtimeOf } from '../../src/solver/runtime.js'
 import type { Session } from '../../src/workspace/session.js'
 import type { Studio } from '../../src/workspace/studio.js'
 import { Bench, extension, folder } from '../host/studio.js'
@@ -425,7 +425,7 @@ export class TestHost extends Bench {
 
   /** The GridKit build in use, since timings differ between builds. */
   async gridkitBuild(): Promise<string> {
-    const runtime = await available(gridkitOf(this.uri))
+    const runtime = await runtimeOf(gridkitOf(this.uri))
     if (runtime.kind === 'installed') return runtime.program
     const bytes = await vscode.workspace.fs.readFile(
       vscode.Uri.joinPath(extension().extensionUri, 'dist/solver/build.json'),

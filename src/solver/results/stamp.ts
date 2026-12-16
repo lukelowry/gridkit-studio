@@ -1,7 +1,12 @@
-/** Identifies a results file as Studio read it, whatever was done to it since. */
-
 import type { BigIntStats } from '../../platform/files.js'
 import { stat } from '../../platform/files.js'
+import { caseless } from '../../platform/host.js'
+import { resolve } from '../../platform/path.js'
+
+export function fileKey(path: string): string {
+  const full = resolve(path)
+  return caseless ? full.toLowerCase() : full
+}
 
 /** A replaced or rewritten file differs in at least one field, since no tool sets ctime back. */
 export interface Stamp {

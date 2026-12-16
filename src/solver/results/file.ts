@@ -34,10 +34,10 @@ import {
 import { follow, type Writer } from './follow.js'
 import { SEGMENT_BYTES } from './limits.js'
 import { Recording } from './recording.js'
-import { same, type Stamp, stampAt } from './stamp.js'
-import { fileKey, lost, type RawIndex, type Store } from './store.js'
+import { fileKey, same, type Stamp, stampAt } from './stamp.js'
+import { lost, type RawIndex, type Store } from './store.js'
 export const closed = () => problem('results-closed', 'These results are closed.')
-export interface Reading {
+interface Reading {
   readonly revision: Revision
   readonly path: string
   readonly binary?: boolean
@@ -210,19 +210,18 @@ export class ResultsFile {
       await Promise.allSettled([original.close(), cached?.close()])
     }
   }
-  /** Reads the file from where the store left off until `writer` is done, and checkpoints once when
-   *  the read ends. If the window closes first, the store has no manifest and is read again. */
+  /** Resume an existing recording, or stream a run's draft. Only published files enter the cache. */
   async ingest(
     signal: AbortSignal,
     writer: () => Writer,
     progress: () => Promise<void> | void,
-    source = this.#layout.path,
+    draft?: string,
   ): Promise<void> {
     this.#progress.growing = true
     try {
       if (this.#read) await this.#verifyPrefix(signal)
       for await (const piece of follow(
-        source,
+        draft ?? this.#layout.path,
         signal,
         writer,
         undefined,
@@ -250,11 +249,10 @@ export class ResultsFile {
           this.#stamp = piece.stamp
         }
       }
-      await this.#checkpoint()
+      if (!draft) await this.#checkpoint()
     } catch (error) {
       if (!signal.aborted) this.#progress.error = message(error)
-      // Checkpoint what was kept anyway.
-      await this.#checkpoint().catch(() => {})
+      if (!draft) await this.#checkpoint().catch(() => {})
       throw error
     } finally {
       this.#progress.growing = false

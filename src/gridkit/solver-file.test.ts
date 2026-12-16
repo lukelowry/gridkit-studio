@@ -10,7 +10,7 @@ const settings = {
 }
 it('keeps input paths and leaves output optional when viewing', () => {
   const study = readSolver(JSON.stringify({ ...settings, extra_file: 'new.json' }))
-  expect(Object.fromEntries(study.inputs)).toEqual({
+  expect(study.inputs).toEqual({
     system_model_file: 'model.case.json',
     state_file: 'init.state.json',
     partition_file: 'p.json',

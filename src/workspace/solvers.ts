@@ -27,16 +27,15 @@ export async function solverAt(solver: vscode.Uri): Promise<ResolvedStudy> {
       range: { start: [0, 0], end: [0, 1] },
     })
   }
-  const { inputs, output, tmax, layout, format } = parsed
+  const { inputs, output, tmax, format } = parsed
   const paths = Object.fromEntries(
-    [...inputs].map(([key, value]) => [key, near(solver, value).toString()]),
+    Object.entries(inputs).map(([key, value]) => [key, near(solver, value).toString()]),
   )
   return {
     text,
     inputs: paths,
     model: paths.system_model_file!,
     tmax,
-    layout,
     format,
     ...(output && { output: outputPath(reference(near(solver, output))) }),
   }

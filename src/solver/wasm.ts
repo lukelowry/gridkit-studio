@@ -1,17 +1,16 @@
 /** One isolated WASM worker per run. Output goes straight to disk, not through a message queue. */
 import { readFile } from '../platform/files.js'
 import { Worker } from '../platform/thread.js'
-import type { RunRequest } from '../protocol/simulation.js'
+import type { RunRequest, WasmAssets } from '../protocol/simulation.js'
+import type { SolverMessage } from './log.js'
 import type { Launch } from './runtime.js'
-
-export interface WasmAssets {
-  readonly worker: string
-  readonly module: string
-  readonly wasm: string
-}
+import { stageSolver } from './stage.js'
 
 export interface WasmInput {
-  readonly request: RunRequest
+  readonly text: string
+  readonly inputs: { source: string; path: string }[]
+  readonly output: string
+  readonly virtual: string
   readonly module: string
   readonly wasm: Uint8Array<ArrayBuffer>
   /** Set to ask GridKit to stop. At its next write or print it unwinds, and the worker closes its
@@ -21,7 +20,7 @@ export interface WasmInput {
 
 export type WasmEvent =
   | { readonly kind: 'output' }
-  | { readonly kind: 'log'; readonly text: string }
+  | { readonly kind: 'log'; readonly line: SolverMessage }
   | { readonly kind: 'exit'; readonly status: number; readonly message?: string }
 
 const loaded = new Map<string, Promise<Uint8Array<ArrayBuffer>>>()
@@ -30,7 +29,9 @@ const STOP_MS = 5000
 
 /** Cache bytes, not compiled modules: sharing modules across short-lived workers crashes
  *  Electron on Windows. Each solver worker owns its compiled code and memory. */
-export function solverBytes(path: string): Promise<Uint8Array<ArrayBuffer>> {
+export async function prepareWasm(assets?: WasmAssets) {
+  if (!assets) throw new Error('The included GridKit solver is missing.')
+  const { worker, module, wasm: path } = assets
   let pending = loaded.get(path)
   if (!pending) {
     pending = readFile(path).then((bytes) => {
@@ -40,7 +41,7 @@ export function solverBytes(path: string): Promise<Uint8Array<ArrayBuffer>> {
     loaded.set(path, pending)
     void pending.catch(() => loaded.delete(path))
   }
-  return pending
+  return { worker, module, wasm: await pending }
 }
 
 /** In a browser, memory can be shared only when the page is cross-origin isolated. */
@@ -48,21 +49,30 @@ const shared = () =>
   typeof SharedArrayBuffer === 'function' &&
   (globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated !== false
 
-export async function launchWasm(
-  request: RunRequest,
-  assets: WasmAssets,
+export function launchWasm(
+  request: Pick<RunRequest, 'text' | 'inputs' | 'output'>,
+  assets: Awaited<ReturnType<typeof prepareWasm>>,
   { signal, log, lifecycle = () => {} }: Launch,
 ) {
   signal.throwIfAborted()
-  const wasm = await solverBytes(assets.wasm)
-  signal.throwIfAborted()
+  const paths: Record<string, string> = {}
+  const inputs = Object.entries(request.inputs).map(([key, source], i) => {
+    const path = '/run/input/' + i + '.json'
+    paths[key] = path
+    return { path, source }
+  })
+  const virtual = '/run/output/monitor'
+  const text = stageSolver(request.text, virtual, paths)
   const stopping = shared() ? new Int32Array(new SharedArrayBuffer(4)) : undefined
   const worker = new Worker(assets.worker, {
     execArgv: [],
     workerData: {
-      request,
+      text,
+      inputs,
+      virtual,
+      output: request.output,
       module: assets.module,
-      wasm,
+      wasm: assets.wasm,
       ...(stopping && { stop: stopping }),
     } satisfies WasmInput,
   })
@@ -99,7 +109,7 @@ export async function launchWasm(
   }
   const done = new Promise<void>((resolve, reject) => {
     worker.on('message', (event: WasmEvent) => {
-      if (event.kind === 'log') log(event.text)
+      if (event.kind === 'log') log(event.line)
       else if (event.kind === 'output') {
         writing = true
         opened()

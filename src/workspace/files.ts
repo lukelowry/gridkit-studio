@@ -213,7 +213,7 @@ export class CaseFiles implements vscode.Disposable {
 
   /** Explicit reload also recovers files missed by the watcher or interrupted by a crash. */
   retry(uri: string): void {
-    this.#changed(uri)
+    void this.reload(uri).catch(() => {})
   }
 
   #stop(entry: Entry): void {
@@ -230,24 +230,21 @@ export class CaseFiles implements vscode.Disposable {
     entry.settling = undefined
   }
 
-  /** The file changed on disk: mark it stale and read it once it settles. */
-  #changed(uri: string): void {
+  /** Debounce file watcher events. An explicit run or reload reads immediately. */
+  #changed(uri: string, settle = true): void {
     const entry = this.#entries.get(uri)
     if (!entry) return
-    entry.reading?.abort()
-    entry.checking?.abort()
-    entry.pending = undefined
+    this.#stop(entry)
     entry.failed = undefined
-    clearTimeout(entry.timer)
-    if (!entry.settling) {
-      let settle!: () => void
-      const settled = new Promise<void>((resolve) => (settle = resolve))
-      entry.settling = { settled, settle }
+    if (settle) {
+      let ready!: () => void
+      const settled = new Promise<void>((resolve) => (ready = resolve))
+      entry.settling = { settled, settle: ready }
+      entry.timer = setTimeout(() => {
+        this.#endSettling(entry)
+        void this.read(uri).catch(() => {})
+      }, SETTLE_MS)
     }
-    entry.timer = setTimeout(() => {
-      this.#endSettling(entry)
-      void this.read(uri).catch(() => {})
-    }, SETTLE_MS)
     if (entry.stale) return
     entry.stale = true
     this.changed.fire(uri)
@@ -267,7 +264,7 @@ export class CaseFiles implements vscode.Disposable {
   }
 
   reload(uri: string) {
-    this.#changed(uri)
+    this.#changed(uri, false)
     return this.readable(uri, 'running')
   }
   #read(uri: string, entry: Entry): Promise<Summary> {

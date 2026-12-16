@@ -2,12 +2,12 @@
 
 import * as vscode from 'vscode'
 
-import { type Field, leaf, networkRole } from '../shared/document.js'
-import { settingsOf, viewId } from '../shared/ids.js'
-import { CHANNELS, channelsFor, channelsOf, rangeOf } from '../shared/mappings.js'
-import { mappingOf, type Target } from '../shared/menus.js'
-import type { Summary } from '../shared/messages.js'
-import { TILTED } from '../shared/settings.js'
+import { type Field, leaf, networkRole } from '../protocol/document.js'
+import { settingsOf, viewId } from '../protocol/ids.js'
+import { type Channel, CHANNELS, channelsFor, channelsOf, rangeOf } from '../protocol/mappings.js'
+import { mappingOf, type Target } from '../protocol/menus.js'
+import type { Summary } from '../protocol/messages.js'
+import { TILTED } from '../protocol/settings.js'
 import { askRange, type Commands, type Context } from './commands.js'
 import { displayOf, setDisplay } from './settings.js'
 
@@ -30,6 +30,84 @@ export function registerDisplay({ studio, registrations, command, action, focus 
     action(context, 'reloadView')
   })
 
+  command('mappings', async (context) => {
+    const { session } = context
+    const { definition, counts } = await context.summary()
+    const channel = await vscode.window.showQuickPick(
+      (Object.keys(CHANNELS) as Channel[]).map((key) => {
+        const mapping = session.mappings[key]
+        return {
+          label: CHANNELS[key].label,
+          key,
+          description: mapping ? mapping.table + ' ' + mapping.field : 'Unmapped',
+        }
+      }),
+      { title: 'Network Mappings' },
+    )
+    if (!channel) return
+    const choices = definition.tables.flatMap((table) => {
+      if (
+        !counts[table.name] ||
+        networkRole(definition, table.name) !== CHANNELS[channel.key].placement
+      )
+        return []
+      return table.fields
+        .filter(
+          (f) =>
+            !f.name.startsWith('@studio.') &&
+            (f.kind === 'number' ||
+              (f.kind === 'sampled' &&
+                session.results?.outputs.some(
+                  (o) => o.table === table.name && o.field === f.name,
+                ))),
+        )
+        .map((f) => ({
+          label: table.label + ' ' + f.label,
+          description: f.unit,
+          field: { table: table.name, field: f.name },
+        }))
+    })
+    const selected = await vscode.window.showQuickPick(
+      [
+        ...(channel.key === 'vertexColor' ? [{ label: 'Automatic', field: 'auto' as const }] : []),
+        { label: 'Unmapped', field: undefined },
+        ...choices,
+      ],
+      { title: channel.label, matchOnDescription: true },
+    )
+    if (!selected) return
+    session.channel(channel.key, selected.field)
+    const uri = vscode.Uri.parse(session.uri)
+    if (channel.key === 'vertexHeight' && selected.field && displayOf(uri)['network.tilt'] === 0)
+      await setDisplay(uri, 'network.tilt', TILTED)
+  })
+  command('scales', async (context) => {
+    const { session } = context
+    const { definition } = await context.summary()
+    const choices = (Object.keys(CHANNELS) as Channel[]).flatMap((key) => {
+      const mapping = session.mappings[key]
+      if (!mapping || key === 'edgeDash') return []
+      const field = definition.tables
+        .find((t) => t.name === mapping.table)
+        ?.fields.find((f) => f.name === mapping.field)
+      if (field?.categories && CHANNELS[key].option === 'color') return []
+      return [
+        {
+          label: CHANNELS[key].label,
+          key,
+          mapping,
+          description: mapping.table + ' ' + mapping.field,
+          detail: mapping.range?.join(' to ') ?? 'Automatic',
+        },
+      ]
+    })
+    if (!choices.length) throw Error('Map a numeric field to adjust its scale.')
+    const selected = await vscode.window.showQuickPick(choices, { title: 'Network Scales' })
+    if (!selected) return
+    const range = await askRange(selected.label, selected.mapping.range, 'uses the recorded range')
+    if (range !== undefined && session.mappings[selected.key] === selected.mapping)
+      session.channel(selected.key, selected.mapping, range ?? undefined)
+  })
   /** The field in context, if a Network channel can show it. */
   const mappable = ({ field, session }: Context, summary: Summary): Field => {
     if (!field || !mappingOf(summary, session.mappings, field).mappable)

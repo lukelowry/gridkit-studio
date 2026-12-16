@@ -1,0 +1,12 @@
+{
+    "system_model_file": "IEEE39.case.json",
+    "output_file": "output/IEEE39.csv",
+    "dt_monitor": 0.004166666666666667,
+    "tmax": 10.0,
+    "events": [
+        { "time": 1.0, "type": "fault_on", "bus": 16, "R": 0.0, "X": 0.01 },
+        { "time": 1.15, "type": "fault_off", "bus": 16 }
+    ],
+    "state_file": "IEEE39.state.json",
+    "partition_file": "IEEE39.partition.json"
+}

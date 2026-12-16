@@ -1,9 +1,9 @@
 /** A view's side of the channel to the extension. */
 
-import { problemOf, quiet, superseded } from '../shared/errors.js'
-import type { FromView, Of, ToView, ViewApi, ViewMessage, ViewState } from '../shared/messages.js'
-import { Caller } from '../shared/rpc.js'
-import { applied } from '../shared/state.js'
+import { problemOf, quiet, superseded } from '../protocol/errors.js'
+import type { FromView, Of, ToView, ViewApi, ViewMessage, ViewState } from '../protocol/messages.js'
+import { Caller } from '../protocol/rpc.js'
+import { applied } from '../protocol/state.js'
 
 declare function acquireVsCodeApi(): {
   postMessage(message: unknown): void

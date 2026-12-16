@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 
-import type { Of } from '../shared/messages.js'
-import { IDLE } from '../shared/transport.js'
+import type { Of } from '../protocol/messages.js'
+import { IDLE } from '../protocol/transport.js'
 import type { Received } from './bridge.js'
 
 const transport = vi.hoisted(() => ({

@@ -2,16 +2,16 @@
   import { Playhead, type View } from 'latkit'
   import { onMount, tick } from 'svelte'
 
-  import type { TimeRange } from '../../shared/data.js'
-  import { fieldKey } from '../../shared/document.js'
-  import type { Monitor, ViewState } from '../../shared/messages.js'
+  import type { TimeRange } from '../../protocol/data.js'
+  import { fieldKey } from '../../protocol/document.js'
+  import type { Monitor, ViewState } from '../../protocol/messages.js'
+  import { LatkitPage } from '../../rendering/page.svelte.js'
+  import { ResultTiles } from '../../rendering/results.js'
+  import { nativeTheme } from '../../rendering/theme.js'
   import { bridge } from '../bridge.js'
   import { createClock } from '../clock.js'
   import { imageOptions, picture, saveImage } from '../export/image.js'
   import { plotViews } from '../export/plots.js'
-  import { LatkitPage } from '../latkit/page.svelte.js'
-  import { ResultTiles } from '../latkit/results.js'
-  import { nativeTheme } from '../latkit/theme.js'
   import MonitorList, { LIST_WIDTH } from './MonitorList.svelte'
   import { monitorWindow, sameWindow, SETTLE_MS } from './plot.js'
   import Plot from './Plot.svelte'
@@ -25,6 +25,7 @@
   let area = $state<HTMLElement>()
   let areaSize = $state<readonly [number, number]>([0, 0])
   const views = new Set<View>()
+  let following = false
   let head: Playhead | undefined
   let stopReading: (() => void) | undefined
   let epoch: number | undefined
@@ -34,6 +35,38 @@
   const results = $derived(viewState.results)
   const resultId = $derived(results?.id)
   const sources = $derived(resultId && new ResultTiles(resultId))
+  let tiles = $state.raw(new Map<string, import('latkit').Tiles>())
+  $effect(() => {
+    const current = sources
+    return () => {
+      if (current) current.clear()
+    }
+  })
+  $effect(() => {
+    const current = sources
+    const progress = results
+    if (!current || !progress || !active) return
+    let stale = false
+    void Promise.all(
+      shown.map(
+        async (m) =>
+          [
+            JSON.stringify([current.results, m.table, m.field, m.id]),
+            await current.field(progress, m.table, m.field, m.id),
+          ] as const,
+      ),
+    ).then(
+      (next) => {
+        if (!stale) tiles = new Map(next)
+      },
+      (error) => {
+        if (!stale) fail(error)
+      },
+    )
+    return () => {
+      stale = true
+    }
+  })
   const monitors = $derived(viewState.monitors ?? [])
   const shown = $derived(viewState.shown ?? [])
   /** Split plots sit side by side in a wide panel, as the Terminal splits in the bottom panel, and
@@ -70,8 +103,15 @@
     head.span = state.span
     if (state.follow) {
       // Seeking a live head would restart its smoothing on every arriving batch.
-      if (!head.live) head.live = true
+      if (head.atEnd !== 'wait' || !following) {
+        head.at = at
+        head.atEnd = 'wait'
+        head.play(1)
+      }
+      following = true
     } else {
+      following = false
+      head.atEnd = 'stop'
       head.at = at
       if (state.status === 'playing') head.play(state.rate)
       else head.pause()
@@ -252,26 +292,31 @@
       {#if !results}
         <div class="c-empty monitor__empty">
           <p class="c-empty__text">
-            Right-click a .solver.json and choose Run Dynamic Simulation, or open one that has run,
-            to see its results here.
+            Open a solver with recorded samples or right-click a .solver.json and choose Run
+            DynamicSimulation.
           </p>
         </div>
       {:else if page.gpu && sources}
         {#each shown as monitor (JSON.stringify( [results.id, monitor.table, monitor.field, monitor.id] ))}
-          <Plot
-            {monitor}
-            tiles={sources.field(monitor.table, monitor.field, monitor.id)}
-            {viewState}
-            gpu={page.gpu}
-            {active}
-            {timeWindow}
-            {t}
-            {clock}
-            themeVersion={page.themeVersion}
-            {register}
-            onwindow={changeWindow}
-            onerror={fail}
-          />
+          {@const source = tiles.get(
+            JSON.stringify([results.id, monitor.table, monitor.field, monitor.id]),
+          )}
+          {#if source}
+            <Plot
+              {monitor}
+              tiles={source}
+              {viewState}
+              gpu={page.gpu}
+              {active}
+              {timeWindow}
+              {t}
+              {clock}
+              themeVersion={page.themeVersion}
+              {register}
+              onwindow={changeWindow}
+              onerror={fail}
+            />
+          {/if}
         {/each}
       {/if}
     </div>

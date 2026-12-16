@@ -4,17 +4,19 @@
 import * as vscode from 'vscode'
 
 import { nameOf } from '../platform/path.js'
-import { fileKey } from '../results/index.js'
-import { formatNumber } from '../shared/format.js'
-import type { Results } from '../shared/messages.js'
+import { formatNumber } from '../protocol/format.js'
+import { isSolverFile, viewId } from '../protocol/ids.js'
+import { targetOf } from '../protocol/menus.js'
+import type { Results } from '../protocol/messages.js'
+import { fileKey } from '../solver/results/index.js'
 import type { Commands } from './commands.js'
 import { gridkitOf } from './settings.js'
-import { solverAt, writtenBy } from './solvers.js'
 import { reference } from './uris.js'
 
-function solverOf(target: unknown): vscode.Uri {
-  if (!(target instanceof vscode.Uri)) throw new Error('Right-click a .solver.json to run it.')
-  return target
+async function save(uri: vscode.Uri) {
+  const doc = vscode.workspace.textDocuments.find((doc) => doc.uri.toString() === uri.toString())
+  if (doc?.isDirty && !(await doc.save()))
+    throw Error('Save ' + nameOf(uri.toString()) + ' before running.')
 }
 
 async function cancellable<T>(
@@ -45,29 +47,51 @@ function progressOf(results?: Results) {
 export function registerRuns({ studio, registrations, command }: Commands) {
   const run = async (target: unknown) => {
     if (!vscode.workspace.isTrusted) throw new Error('Trust this workspace to run GridKit.')
-    const solver = solverOf(target)
-    // GridKit and Studio read the files from disk, so save unsaved editors first, as tasks do.
-    await vscode.workspace.save(solver)
-    const { study, model, state } = await solverAt(solver)
-    await vscode.workspace.save(model)
-    if (state) await vscode.workspace.save(state)
-    const session = studio.activate(model.toString())
-    // The Monitor reads the output against the case, so Studio must be able to read the case.
-    // Whether GridKit accepts it is up to GridKit.
-    const summary = await studio.files.readable(model.toString(), 'it can run')
-    if (!summary.recording.anything)
-      throw new Error(
-        `${nameOf(model.toString())} records nothing: no record lists a signal in its mon list.`,
+    const context = targetOf(target)
+    const solver =
+      target instanceof vscode.Uri
+        ? target
+        : context?.origin === 'network'
+          ? vscode.Uri.parse(context.uri)
+          : undefined
+    if (!solver || !isSolverFile(solver.toString()))
+      throw Error('Right-click a .solver.json to run it.')
+    const uri = solver.toString()
+    if (context && studio.files.get(uri)?.summary?.version !== context.version)
+      throw Error('The solver has changed. Reopen the menu.')
+    await save(solver)
+    const session = studio.activate(uri)
+    if (session.running) throw Error('This solver is already running.')
+    const first = await studio.files.reload(uri)
+    if (!first.study) throw Error('Missing solver settings.')
+    const dirty = vscode.workspace.textDocuments.filter(
+      (doc) => doc.isDirty && Object.values(first.study!.inputs).includes(doc.uri.toString()),
+    )
+    for (const doc of dirty) await save(doc.uri)
+    const summary = dirty.length ? await studio.files.reload(uri) : first
+    const study = summary.study!
+    if (study.text !== first.study.text) throw Error('Solver changed while saving. Run it again.')
+    if (summary.warning) throw Error(summary.warning)
+    if (!summary.recording.anything) throw Error('No records select signals in mon.')
+    const output = study.output
+    if (!output) throw Error('Set output_file before running.')
+    const inputs = Object.fromEntries(
+      Object.entries(study.inputs).map(([key, value]) => [key, reference(vscode.Uri.parse(value))]),
+    )
+    if (
+      [reference(solver), ...Object.values(inputs)].some(
+        (path) => fileKey(path) === fileKey(output),
       )
-    const output = writtenBy(solver, study, summary)
-    // GridKit overwrites its output file, so it must not be one of the run's inputs.
-    const read = [solver, model, ...(state ? [state] : [])]
-    if (read.some((file) => fileKey(reference(file)) === fileKey(reference(output))))
-      throw new Error(
-        `${nameOf(solver.toString())} would write its samples over ${nameOf(output.toString())}.`,
-      )
+    )
+      throw Error('output_file would replace an input.')
     const gridkit = gridkitOf(solver)
-    await studio.showView('monitor')
+    const tab = vscode.window.tabGroups.activeTabGroup.activeTab?.input
+    if (
+      tab instanceof vscode.TabInputCustom &&
+      tab.viewType === viewId('network') &&
+      tab.uri.toString() !== uri
+    )
+      await vscode.commands.executeCommand('vscode.openWith', solver, viewId('network'))
     await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
@@ -80,10 +104,13 @@ export function registerRuns({ studio, registrations, command }: Commands) {
         // views show.
         await cancellable(token, (signal) =>
           session.start(
+            summary,
             {
               solver: reference(solver),
-              output: reference(output),
-              ...(state && { state: reference(state) }),
+              output,
+              inputs,
+              text: study.text,
+              format: study.format,
               tmax: study.tmax,
               gridkit,
             },

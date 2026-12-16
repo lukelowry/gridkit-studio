@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 
-import type { Results } from '../../shared/messages.js'
+import type { Results } from '../../protocol/messages.js'
 import { monitorWindow, plotCamera, sameWindow } from './plot.js'
 it("shows the chosen window, else the run's whole span, and never an empty one", () => {
   const results = { domain: [0, 12], span: [0, 100] } as unknown as Results

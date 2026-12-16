@@ -1,15 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte'
 
-  import { formatNumber } from '../../shared/format.js'
-  import type { VideoView, ViewState } from '../../shared/messages.js'
+  import { formatNumber } from '../../protocol/format.js'
+  import type { VideoView, ViewState } from '../../protocol/messages.js'
   import {
     exportDefaults,
     type ExportSettings,
     nearest,
     validateSettings,
-  } from '../../shared/settings.js'
-  import { advance, type ClockState, IDLE } from '../../shared/transport.js'
+  } from '../../protocol/settings.js'
+  import { advance, type ClockState, IDLE } from '../../protocol/transport.js'
   import { bridge } from '../bridge.js'
   import NumberField from '../ui/NumberField.svelte'
   import Section from '../ui/Section.svelte'

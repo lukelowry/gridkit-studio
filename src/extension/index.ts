@@ -1,7 +1,7 @@
 import type { ExtensionContext } from 'vscode'
 
+import { Studio } from '../workspace/studio.js'
 import { registerCommands } from './commands.js'
-import { Studio } from './studio.js'
 import { registerViews } from './views.js'
 import { workspaceAccess } from './workspace.js'
 let studio: Studio | undefined

@@ -1,4 +1,4 @@
-import type { GridKit } from '../../shared/simulation.js'
+import type { GridKit } from '../../protocol/simulation.js'
 export const PROGRAM = 'DynamicSimulation'
 export async function available(gridkit: GridKit, signal?: AbortSignal) {
   signal?.throwIfAborted()

@@ -1,7 +1,7 @@
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { alive as running } from '../shared/processes.js'
+import { alive as running } from '../protocol/processes.js'
 import { createHash } from './crypto.js'
 import { basename } from './path.js'
 export { tmpdir }

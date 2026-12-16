@@ -1,11 +1,11 @@
 import { type Gpu, type Rect, type Theme, View } from 'latkit'
 
-import type { TimeRange } from '../../shared/data.js'
-import type { Monitor, Results, ViewState } from '../../shared/messages.js'
-import { isRecorded, monitorName } from '../../shared/monitors.js'
-import { reader } from '../../shared/settings.js'
-import type { ResultTiles } from '../latkit/results.js'
-import { plotScene } from '../latkit/scenes.js'
+import type { TimeRange } from '../../protocol/data.js'
+import type { Monitor, Results, ViewState } from '../../protocol/messages.js'
+import { isRecorded, monitorName } from '../../protocol/monitors.js'
+import { reader } from '../../protocol/settings.js'
+import type { ResultTiles } from '../../rendering/results.js'
+import { plotScene } from '../../rendering/scenes.js'
 import { plotCamera } from '../monitor/plot.js'
 
 interface PlotViews {
@@ -36,7 +36,7 @@ export async function plotViews(
   }
   try {
     for (const [index, monitor] of monitors.entries()) {
-      const tiles = sources.field(monitor.table, monitor.field, monitor.id)
+      const tiles = await sources.field(results, monitor.table, monitor.field, monitor.id)
       const name = monitorName(state.summary?.definition, monitor)
       const scene = plotScene(tiles, monitor, settings, theme, name)
       const view = await View.create(null, scene, {

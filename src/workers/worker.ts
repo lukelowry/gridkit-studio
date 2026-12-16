@@ -1,11 +1,11 @@
 /** The extension's worker. Results keep the case they were read against, even after it changes. */
 
-import { type Case, catalog } from '../gridkit/index.js'
-import { caseRowsPage } from '../gridkit/rows.js'
+import { type Case, catalog } from '../library/index.js'
+import { caseRowsPage } from '../library/rows.js'
 import { onExit } from '../platform/host.js'
 import { workerData } from '../platform/worker.js'
-import { superseded } from '../shared/errors.js'
-import type { Source, WorkerApi, WorkerOptions } from '../shared/messages.js'
+import { superseded } from '../protocol/errors.js'
+import type { Source, WorkerApi, WorkerOptions } from '../protocol/messages.js'
 import { caseFiles } from './cases.js'
 import { loadNative } from './native.js'
 import { summarize } from './parsed.js'
@@ -38,7 +38,7 @@ serve<WorkerApi>(
     },
     stats: async () => ({ memory: memory(), cases: cases.count, ...results.stats() }),
   },
-  ['caseRows', 'page', 'frames', 'tile'],
+  ['caseRows', 'page', 'recording', 'tile'],
   // Runs last until they end, and Problems fills in after the views, so neither is foreground
   // work.
   ['validate', 'run'],

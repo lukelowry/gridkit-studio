@@ -1,14 +1,12 @@
 import { type Gpu, type Placed, type Rect, Shot, View } from 'latkit'
 
-import { caseStem, formatTime } from '../../shared/format.js'
-import type { ExportStatus, Results, ViewState } from '../../shared/messages.js'
-import { reader } from '../../shared/settings.js'
-import { bridge } from '../bridge.js'
-import { CaseRows } from '../latkit/data.js'
-import { PlayheadFeed } from '../latkit/frames.js'
-import { openGpu } from '../latkit/load.js'
-import { mapOf } from '../latkit/maps.js'
-import { ResultTiles } from '../latkit/results.js'
+import { caseStem, formatTime } from '../../protocol/format.js'
+import type { ExportStatus, Results, ViewState } from '../../protocol/messages.js'
+import { reader } from '../../protocol/settings.js'
+import { CaseRows } from '../../rendering/data.js'
+import { openGpu } from '../../rendering/load.js'
+import { mapOf } from '../../rendering/maps.js'
+import { ResultTiles } from '../../rendering/results.js'
 import {
   captionScene,
   caseFit,
@@ -16,8 +14,9 @@ import {
   sampledFields,
   sceneFields,
   sceneOf,
-} from '../latkit/scenes.js'
-import { nativeTheme, networkLook } from '../latkit/theme.js'
+} from '../../rendering/scenes.js'
+import { nativeTheme, networkLook } from '../../rendering/theme.js'
+import { bridge } from '../bridge.js'
 import { imageOptions, saveImage } from './image.js'
 import { plotViews } from './plots.js'
 import { type ExportJob, exportVideo, framed, videoTimes } from './video.js'
@@ -46,10 +45,7 @@ async function compose(
   const style = job.settings
   const themeOf = (kind: 'network' | 'monitor') => nativeTheme(kind, style['export.theme'])
   const caseRows = new CaseRows()
-  /** Whether the feed's frames changed since the Network view's sources were last set. */
-  let changed = false
-  // A failed read fails the export through the frame that waits on it.
-  const feed = new PlayheadFeed({ changed: () => (changed = true), failed() {} })
+  const feed = new ResultTiles(results.id)
   /** Every view made, each destroyed once with the composition. */
   const views: View[] = []
   const placed: Placed[] = []
@@ -74,7 +70,6 @@ async function compose(
       views.push(caption)
       placed.push({ view: caption, region: [0, 0, 1, band] })
     }
-    let prepareNetwork: Composition['prepare'] | undefined
     // A video's plots span the video, and an image's the Monitor's window.
     const window = job.format === 'video' ? job.timeRange : (videoTimes(state) ?? results.domain)
     const fill: Rect = [0, band, 1, 1 - band]
@@ -86,7 +81,7 @@ async function compose(
           : [0, fill[1] + index * share * fill[3], 1, share * fill[3]]
       if (kind === 'monitor') {
         const lanes = await plotViews(state, results, gpu, window, region, signal, {
-          sources: new ResultTiles(results.id),
+          sources: feed,
           theme: themeOf('monitor'),
           direction:
             region[2] * style['export.width'] >= 2 * region[3] * style['export.height']
@@ -103,15 +98,9 @@ async function compose(
       const background = await mapOf(settings, definition.drawing.geographic, signal)
       const framing = await bridge.request('framing', { uri: summary.uri }, signal)
       const fields = sampledFields(definition, state.mappings, results)
-      const pace = {
-        results: { ...results, domain: job.timeRange },
-        playing: job.format === 'video',
-        rate: job.rate,
-        frameRate: style['export.frameRate'],
-      }
-      // The first scene needs the sampled fields that will drive it.
-      await feed.ahead(fields, job.timeRange[0], pace, signal)
-      const sources = () => [data, ...background.sources, ...feed.sources]
+      const tiles = await Promise.all(
+        fields.map(([table, field]) => feed.field(results, table, field)),
+      )
       const scene = sceneOf(
         data,
         definition,
@@ -134,16 +123,10 @@ async function compose(
       const view = await View.create(null, scene, {
         gpu,
         signal,
-        sources: sources(),
+        sources: [data, ...background.sources, ...tiles],
         ...(framing && { camera: framed(framing, size) }),
       })
       views.push(view)
-      changed = false
-      prepareNetwork = async (at, abort) => {
-        await feed.ahead(fields, at, pace, abort)
-        if (changed) view.sources = sources()
-        changed = false
-      }
       view.orbit = settings.get('network.orbit')
       if (!framing) {
         view.camera = { pitch: settings.get('network.tilt') }
@@ -157,7 +140,7 @@ async function compose(
       placed,
       release,
       async prepare(at, abort) {
-        await prepareNetwork?.(at, abort)
+        abort.throwIfAborted()
         for (const view of views) view.at = at
         // The subtitle follows the time each frame shows.
         if (captionView) captionView.scene = captionScene(captionTheme, title, time(at))

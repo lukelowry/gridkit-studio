@@ -1,7 +1,7 @@
 import type { Camera } from 'latkit'
 
-import type { TimeRange } from '../../shared/data.js'
-import type { Monitor, Results } from '../../shared/messages.js'
+import type { TimeRange } from '../../protocol/data.js'
+import type { Monitor, Results } from '../../protocol/messages.js'
 
 /** How long a zoom or pan must settle before the Monitor reports its window. */
 export const SETTLE_MS = 120

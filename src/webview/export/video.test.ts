@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import type { Results, Summary, ViewState } from '../../shared/messages.js'
-import { exportDefaults } from '../../shared/settings.js'
+import type { Results, Summary, ViewState } from '../../protocol/messages.js'
+import { exportDefaults } from '../../protocol/settings.js'
 import { type ExportJob, framed, framesOf, problemOf, videoTimes } from './video.js'
 
 // These helpers never call the extension.

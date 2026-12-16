@@ -9,7 +9,7 @@ import type { Frame } from 'playwright-core'
 import { PNG } from 'pngjs'
 import * as vscode from 'vscode'
 
-import type { TileRequest } from '../../src/shared/data.js'
+import type { TileRequest } from '../../src/protocol/data.js'
 import {
   idle,
   simpleDialog,
@@ -85,12 +85,39 @@ suite('Journeys', function () {
     )
   })
 
+  test('a solver applies partition colors without opening a recording until samples exist', async () => {
+    const solver = vscode.Uri.joinPath(bench.solver, '..', 'partition.solver.json')
+    await bench.write(
+      JSON.stringify({
+        system_model_file: 'IEEE39.case.json',
+        partition_file: 'IEEE39.partition.json',
+        state_file: 'IEEE39.state.json',
+        output_file: 'missing.csv',
+        events: [],
+        tmax: 2,
+      }),
+      solver,
+    )
+    const { session, network } = await bench.openSolver(solver)
+    assert.equal(session.results, undefined)
+    assert.equal(session.monitors.length, 0)
+    assert.equal(session.mappings.vertexColor?.field, 'partition.group')
+    await idle(network)
+    const drawn = await network.evaluate<{ vertexColor: { field: string } }>(
+      'gridkitStats().mappings',
+    )
+    assert.equal(drawn.vertexColor.field, 'partition.group')
+    session.channel('vertexColor', { table: 'Bus', field: 'params.kv' })
+    assert.equal(session.mappings.vertexColor?.field, 'params.kv')
+    session.channel('vertexColor', 'auto')
+    assert.equal(session.mappings.vertexColor?.field, 'partition.group')
+  })
   test('a run of the solver file is followed live, then played', async function () {
     if (!(await bench.gridkit())) this.skip()
     await bench.record(VM.table, [VM.field, 'Va'])
     bench.session.showMonitor(VM)
     await bench.writeSolver({ tmax: 2, dt_monitor: 0.001, events: [] })
-    bench.explorer('Run Dynamic Simulation')
+    bench.explorer('Run DynamicSimulation')
     const monitor = await bench.view('monitor')
     await until(() => bench.session.run?.state === 'complete', 'the run ends', 120_000)
     await visible(monitor, 'canvas[data-rendered=true]')

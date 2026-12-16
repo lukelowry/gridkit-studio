@@ -1,9 +1,9 @@
-import { type Camera, type Placed, Shot, type Video } from 'latkit'
+import { type Camera, type Placed, Shot, Video } from 'latkit'
 
-import type { TimeRange } from '../../shared/data.js'
-import type { ExportStatus, Framing, VideoView, ViewState } from '../../shared/messages.js'
-import { isRecorded } from '../../shared/monitors.js'
-import type { ExportSettings } from '../../shared/settings.js'
+import type { TimeRange } from '../../protocol/data.js'
+import type { ExportStatus, Framing, VideoView, ViewState } from '../../protocol/messages.js'
+import { isRecorded } from '../../protocol/monitors.js'
+import type { ExportSettings } from '../../protocol/settings.js'
 import { monitorWindow } from '../monitor/plot.js'
 
 /** What the Export view renders, as chosen in it. Unset times follow the Monitor's window and an
@@ -105,6 +105,7 @@ export async function exportVideo(
   let video: Video | undefined
   try {
     signal.throwIfAborted()
+    await Video.prepare()
     video = shot.video({ fps, bitrate, output, signal })
     for (let frame = 0; frame < total; frame++) {
       signal.throwIfAborted()

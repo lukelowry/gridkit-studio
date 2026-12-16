@@ -10,7 +10,7 @@ export interface WorkspaceApi {
   remove: { input: { path: string; recursive?: boolean; force?: boolean }; output: null }
   list: { input: { path: string }; output: [string, number][] }
 }
-import { answerer, Caller, type Cancel, type Reply, type Request } from '../shared/rpc.js'
+import { answerer, Caller, type Cancel, type Reply, type Request } from '../protocol/rpc.js'
 import { transferables } from '../workers/transfer.js'
 
 type Call = <K extends keyof WorkspaceApi>(

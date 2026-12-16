@@ -11,7 +11,7 @@ export async function loadFactory(path: string) {
     URL.revokeObjectURL(url)
   }
 }
-export const linkOutput = async (_target: string, _alias: string) => {}
+export const checkOutput = async (_output: string, _inputs: string[]) => {}
 export async function outputFile(path: string) {
   const disk = await (
     await outputHandle(outputPath(path))

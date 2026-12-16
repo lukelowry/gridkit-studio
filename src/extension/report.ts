@@ -2,8 +2,8 @@
 
 import * as vscode from 'vscode'
 
-import { defect, detail, message, quiet } from '../shared/errors.js'
-import { commandId } from '../shared/ids.js'
+import { defect, detail, message, quiet } from '../protocol/errors.js'
+import { commandId } from '../protocol/ids.js'
 
 interface Offer {
   readonly title: string

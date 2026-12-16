@@ -1,12 +1,10 @@
 /** The worker's GridKit runs and results files. Several results ids may share one file, idle files
  *  stay cached, and committed stores outlive the worker. */
 
-import { type Case, simulate, sweepOrphans } from '../gridkit/index.js'
-import { solverLine } from '../gridkit/solver.js'
+import type { Case } from '../library/index.js'
 import { stat } from '../platform/files.js'
 import { basename } from '../platform/path.js'
-import { closed, PROGRESS_MS, ResultCache, ResultsFile, stampOf, Stores } from '../results/index.js'
-import { defect, detail, failedWith, message, quiet } from '../shared/errors.js'
+import { defect, detail, failedWith, message, quiet } from '../protocol/errors.js'
 import type {
   Results,
   ResultsLayout,
@@ -14,8 +12,18 @@ import type {
   Run,
   WorkerApi,
   WorkerOptions,
-} from '../shared/messages.js'
-import type { Handlers } from '../shared/rpc.js'
+} from '../protocol/messages.js'
+import type { Handlers } from '../protocol/rpc.js'
+import { simulate, sweepOrphans } from '../solver/index.js'
+import { solverLine } from '../solver/log.js'
+import {
+  closed,
+  PROGRESS_MS,
+  ResultCache,
+  ResultsFile,
+  stampOf,
+  Stores,
+} from '../solver/results/index.js'
 import { send } from './serve.js'
 
 /** Run output logged per LOG_MS, besides errors. The rest are only counted. */
@@ -25,12 +33,15 @@ const LOG_MS = 1000
 
 export function resultsFiles(
   options: WorkerOptions,
-  latest: (revision: Revision) => { readonly kase: Case },
+  latest: (revision: Revision) => {
+    readonly kase: Case
+    readonly summary: import('../protocol/messages.js').Summary
+  },
 ) {
   const cache = new ResultCache(options.cacheBytes)
   const stores = new Stores(options.store)
   // A failed sweep surfaces in the next create or find.
-  stores.sweep(options.saved).catch(() => {})
+  stores.sweep().catch(() => {})
   if (options.runs) void sweepOrphans(options.runs)
 
   const resultsById = new Map<string, ResultsFile>()
@@ -218,7 +229,7 @@ export function resultsFiles(
 
   /** Opens a results file from a loaded copy, a committed store, or the CSV. Resolves once the
    *  first frames are read, and keeps reading until the results close. */
-  async function openResults(
+  async function openRecording(
     { results, path, solver, ...revision }: WorkerApi['open']['input'],
     signal: AbortSignal,
   ): Promise<Results> {
@@ -233,7 +244,12 @@ export function resultsFiles(
         file.current(now),
     )
     if (known) return register(results, known)
-    const reading = { revision, path, ...(solver && { solver }) }
+    const reading = {
+      revision,
+      path,
+      binary: latest(revision).summary.study?.format === 'binary',
+      ...(solver && { solver }),
+    }
     const stored = await stores.find(path, now, kase.version)
     let restored: ResultsFile | undefined
     if (stored) {
@@ -286,7 +302,7 @@ export function resultsFiles(
       const stale = restored !== undefined && failedWith(error, 'results-lost')
       await retire(file, stale)
       if (stale)
-        return openResults({ results, path, ...(solver && { solver }), ...revision }, signal)
+        return openRecording({ results, path, ...(solver && { solver }), ...revision }, signal)
       throw error
     } finally {
       signal.removeEventListener('abort', abandon)
@@ -306,14 +322,14 @@ export function resultsFiles(
     | 'share'
     | 'close'
     | 'configure'
-    | 'frames'
+    | 'recording'
     | 'tile'
     | 'sample'
     | 'step'
     | 'export'
   > = {
     run: runCase,
-    open: openResults,
+    open: openRecording,
     share: async ({ results, as }) => register(as, fileOf(results)),
     // The files themselves belong to the user and stay.
     async close({ results }) {
@@ -324,7 +340,8 @@ export function resultsFiles(
       cache.limit = cacheBytes
       return null
     },
-    frames: (input, signal) => using(input.results, signal, (file, s) => file.frames(input, s)),
+    recording: (input, signal) =>
+      using(input.results, signal, (file, s) => file.recording(input, s)),
     tile: (input, signal) => using(input.results, signal, (file, s) => file.tile(input, s)),
     sample: (input, signal) => using(input.results, signal, (file, s) => file.sample(input, s)),
     step: ({ results, at, direction }, signal) =>

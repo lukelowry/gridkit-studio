@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { bundle, OPTIONS } from '../../tests/rig.js'
-import type { RunRequest } from '../shared/messages.js'
+import type { RunRequest } from '../protocol/messages.js'
 import { Client } from './client.js'
 
 /** The worker bundle as shipped. */
@@ -16,6 +16,10 @@ let crashing: string
 beforeAll(async () => {
   shipped = dirname(await bundle('client'))
   await mkdir(join(shipped, 'webview'), { recursive: true })
+  await copyFile(
+    join(OPTIONS.wasmPath, '..', 'latkit_jobs_bg.wasm'),
+    join(shipped, 'webview', 'latkit_jobs_bg.wasm'),
+  )
   await copyFile(OPTIONS.wasmPath, join(shipped, 'webview', 'latkit.wasm'))
   crashing = resolve('output/tests/client-crashing')
   await mkdir(crashing, { recursive: true })

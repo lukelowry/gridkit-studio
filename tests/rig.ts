@@ -7,14 +7,14 @@ import { Worker } from 'node:worker_threads'
 
 import { build } from 'esbuild'
 
-import type { FromWorker, WorkerApi, WorkerEvent, WorkerOptions } from '../src/shared/messages.js'
-import { Caller } from '../src/shared/rpc.js'
+import type { FromWorker, WorkerApi, WorkerEvent, WorkerOptions } from '../src/protocol/messages.js'
+import { Caller } from '../src/protocol/rpc.js'
 
 const require = createRequire(import.meta.url)
-/** Test worker options, minus the store path: a 64 MiB cache and no saved sessions. */
+/** Test worker options, minus the store path: a 64 MiB cache. */
 export const OPTIONS: Omit<WorkerOptions, 'store'> = {
   cacheBytes: 64 << 20,
-  saved: [],
+
   wasmPath: require.resolve('latkit/wasm'),
 }
 

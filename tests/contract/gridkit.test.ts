@@ -5,24 +5,16 @@ import { access, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { applyEdits, modify } from 'jsonc-parser'
 import type { Id } from 'latkit'
 import { beforeAll, describe, expect, it } from 'vitest'
 
-import {
-  available,
-  Case,
-  catalog,
-  diagnose,
-  PROGRAM,
-  recordingOf,
-  simulate,
-} from '../../src/gridkit/index.js'
-import type { Runtime } from '../../src/gridkit/runtime.js'
-import { type ResultsFile, Stores } from '../../src/results/index.js'
-import type { TimeRange } from '../../src/shared/data.js'
-import type { GridKit, RunRequest, RuntimeProcess } from '../../src/shared/messages.js'
-import { outputOf, readSolver } from '../../src/shared/study.js'
+import { readSolver } from '../../src/library/gridkit/solver-file.js'
+import { Case, catalog, diagnose } from '../../src/library/index.js'
+import type { TimeRange } from '../../src/protocol/data.js'
+import type { GridKit, RunRequest, RuntimeProcess } from '../../src/protocol/messages.js'
+import { available, PROGRAM, simulate } from '../../src/solver/index.js'
+import { type ResultsFile, Stores } from '../../src/solver/results/index.js'
+import type { Runtime } from '../../src/solver/runtime.js'
 import { withMons } from '../mons.js'
 
 const gridkit: GridKit = {
@@ -65,9 +57,14 @@ describe("GridKit's programs on solver files", () => {
 
   /** A case's buses in file order, which is Studio's row order. */
   async function busesOf(name: string) {
-    const text = await readFile(`cases/${name}.case.json`, 'utf8')
-    return (JSON.parse(text) as { buses: { number: number; init: { Vr: number; Vi: number } }[] })
-      .buses
+    const text = await readFile(`cases/${name}/${name}.case.json`, 'utf8')
+    const state = JSON.parse(
+      await readFile('cases/' + name + '/' + name + '.state.json', 'utf8'),
+    ) as { buses: Record<string, { Vr: number; Vi: number }> }
+    return (JSON.parse(text) as { buses: { number: number }[] }).buses.map(({ number }) => ({
+      number,
+      voltage: state.buses[number]!,
+    }))
   }
 
   /** Runs DynamicSimulation in folder `name` on a copy of `model` with `mon` lists from `record`,
@@ -89,25 +86,35 @@ describe("GridKit's programs on solver files", () => {
   ) {
     const folder = join(root, name)
     await mkdir(folder)
-    const original = await readFile(`cases/${model}.case.json`, 'utf8')
+    const original = await readFile(`cases/${model}/${model}.case.json`, 'utf8')
     const text = record(original)
     const casePath = join(folder, `${model}.case.json`)
     await writeFile(casePath, text)
     const solverPath = join(folder, `${model}.solver.json`)
-    const solverText = JSON.stringify({ system_model_file: `${model}.case.json`, ...solver })
+    const state_file = model + '.state.json'
+    await writeFile(join(folder, state_file), await readFile(join('cases', model, state_file)))
+    const solverText = JSON.stringify({
+      state_file,
+      system_model_file: `${model}.case.json`,
+      ...solver,
+    })
     await writeFile(solverPath, solverText)
     const kase = await Case.parse(new TextEncoder().encode(text), catalog, {
       name: `${model}.case.json`,
     })
-    const study = readSolver(`${model}.solver.json`, solverText)
-    const sink = outputOf(`${model}.solver.json`, study, (await recordingOf(kase)).monitor)
+    const study = readSolver(solverText)
     const request: RunRequest = {
       uri: pathToFileURL(casePath).href,
       version: 1,
       run: randomUUID(),
       results: randomUUID(),
       solver: solverPath,
-      output: join(folder, sink.file),
+      output: resolve(folder, study.output!),
+      text: solverText,
+      format: study.format,
+      inputs: Object.fromEntries(
+        [...study.inputs].map(([key, path]) => [key, resolve(folder, path)]),
+      ),
       tmax: study.tmax,
       gridkit: using,
     }
@@ -177,7 +184,7 @@ describe("GridKit's programs on solver files", () => {
     }) => {
       expect(
         await diagnose(
-          await Case.parse(await readFile(`cases/${name}.case.json`), catalog),
+          await Case.parse(await readFile(`cases/${name}/${name}.case.json`), catalog),
           AbortSignal.any([]),
         ),
       ).toEqual([])
@@ -198,11 +205,11 @@ describe("GridKit's programs on solver files", () => {
       expect(info.domain[0]).toBe(0)
       expect(info.domain[1]).toBeCloseTo(0.1, 9)
       const initial = new Map(
-        (await busesOf(name)).map(({ number, init }) => [
+        (await busesOf(name)).map(({ number, voltage }) => [
           number,
           {
-            Vm: Math.hypot(init.Vr, init.Vi),
-            Va: Math.atan2(init.Vi, init.Vr),
+            Vm: Math.hypot(voltage.Vr, voltage.Vi),
+            Va: Math.atan2(voltage.Vi, voltage.Vr),
           },
         ]),
       )
@@ -219,6 +226,24 @@ describe("GridKit's programs on solver files", () => {
           expect(value).toBeCloseTo(initial.get(Number(id))![field], 3)
       }
     })
+
+  it('runs a partitioned solver with the case and state files', async ({ signal }) => {
+    const { done } = await run(
+      'partitioned',
+      'IEEE39',
+      {
+        partition_file: resolve('cases/IEEE39/IEEE39.partition.json'),
+        output_file: 'output.csv',
+        tmax: 0.05,
+        dt_monitor: 0.01,
+        events: [],
+      },
+      signal,
+    )
+    const result = await done
+    expect(result.progress.frames).toBeGreaterThan(1)
+    expect(result.progress.domain[1]).toBeCloseTo(0.05, 9)
+  })
 
   it('records what the case lists, and nothing it does not', async ({ signal }) => {
     const row = (await busesOf('IEEE39')).findIndex((bus) => bus.number === 2)
@@ -269,27 +294,15 @@ describe("GridKit's programs on solver files", () => {
     expect(lowest(0.05, 0.1)).toBeLessThan(0.8)
   })
 
-  it('writes the case monitor in a folder with spaces and preserves the source files', async ({
+  it('writes solver output in a folder with spaces and preserves the source files', async ({
     signal,
   }) => {
-    const original = listing(await readFile('cases/IEEE39.case.json', 'utf8'), ['Vm'])
-    const text = applyEdits(
-      original,
-      modify(
-        original,
-        ['monitors'],
-        [{ format: 'csv', file_name: 'monitor data/voltage.csv' }],
-        {},
-      ),
-    )
+    const original = listing(await readFile('cases/IEEE39/IEEE39.case.json', 'utf8'), ['Vm'])
+    const text = original
     const execution = await run(
       'monitor paths',
       'IEEE39',
-      {
-        tmax: 0.05,
-        dt_monitor: 0.01,
-        events: [],
-      },
+      { output_file: 'monitor data/voltage.csv', tmax: 0.05, dt_monitor: 0.01, events: [] },
       signal,
       { record: () => text },
     )
@@ -301,6 +314,30 @@ describe("GridKit's programs on solver files", () => {
     await access(join(execution.folder, 'monitor data', 'voltage.csv'))
   })
 
+  it.skipIf(!!gridkit.path)(
+    'runs binary wide output and exports readable CSV',
+    async ({ signal }) => {
+      const run1 = await run(
+        'binary',
+        'IEEE39',
+        {
+          output_format: 'binary',
+          output_file: 'output.bin',
+          tmax: 0.05,
+          dt_monitor: 0.01,
+          events: [],
+        },
+        signal,
+      )
+      const file = await run1.done
+      const csv = join(run1.folder, 'copy.csv')
+      await file.exportCsv(csv)
+      expect((await readFile(csv, 'utf8')).trim().split('\n')).toHaveLength(
+        file.progress.frames + 1,
+      )
+      expect(file.progress.domain[1]).toBeCloseTo(0.05)
+    },
+  )
   it('stages a reference file and reads the output back for comparison', async ({ signal }) => {
     const study = { output_file: 'out.csv', tmax: 0.05, dt_monitor: 0.01, events: [] }
     const reference = await run('reference', 'IEEE39', study, signal)
@@ -320,53 +357,20 @@ describe("GridKit's programs on solver files", () => {
     expect(await readFile(reference.request.output)).toEqual(bytes)
   })
 
-  it.skipIf(!!gridkit.path)(
-    'accepts the same output in the study and case monitor',
-    async ({ signal }) => {
-      const execution = await run(
-        'same monitor',
-        'IEEE39',
-        {
-          output_file: 'out.csv',
-          tmax: 0.05,
-          dt_monitor: 0.01,
-          events: [],
-        },
-        signal,
-        {
-          record: (text) =>
-            applyEdits(
-              listing(text, ['Vm']),
-              modify(
-                listing(text, ['Vm']),
-                ['monitors'],
-                [{ format: 'csv', file_name: 'out.csv' }],
-                {},
-              ),
-            ),
-        },
-      )
-      expect((await execution.done).progress.domain[1]).toBeCloseTo(0.05, 9)
-    },
-  )
-
-  it.skipIf(!!gridkit.path)(
-    'rejects unsupported state input without silently ignoring it',
-    async ({ signal }) => {
-      const execution = await run(
-        'state input',
-        'IEEE39',
-        {
-          output_file: 'out.csv',
-          state_file: 'start.state.json',
-          tmax: 0.05,
-          events: [],
-        },
-        signal,
-      )
-      await expect(execution.done).rejects.toThrow('does not support state_file')
-    },
-  )
+  it.skipIf(!!gridkit.path)('rejects a missing state file', async ({ signal }) => {
+    const execution = await run(
+      'state input',
+      'IEEE39',
+      {
+        output_file: 'out.csv',
+        state_file: 'start.state.json',
+        tmax: 0.05,
+        events: [],
+      },
+      signal,
+    )
+    await expect(execution.done).rejects.toThrow(/start\.state\.json|no .*csv/i)
+  })
 
   it.skipIf(!!gridkit.path)(
     'refuses an output that would overwrite a case input',
@@ -382,8 +386,8 @@ describe("GridKit's programs on solver files", () => {
         },
         signal,
       )
-      const source = listing(await readFile('cases/IEEE39.case.json', 'utf8'), ['Vm'])
-      await expect(execution.done).rejects.toThrow('would overwrite an input')
+      const source = listing(await readFile('cases/IEEE39/IEEE39.case.json', 'utf8'), ['Vm'])
+      await expect(execution.done).rejects.toThrow('refers to an input')
       expect(await readFile(execution.request.output, 'utf8')).toBe(source)
     },
   )
@@ -419,9 +423,18 @@ describe("GridKit's programs on solver files", () => {
     const folder = join(root, 'again')
     await writeFile(
       join(folder, 'IEEE39.solver.json'),
-      JSON.stringify({ system_model_file: 'IEEE39.case.json', ...solver, tmax: 0.05 }),
+      JSON.stringify({
+        state_file: 'IEEE39.state.json',
+        system_model_file: 'IEEE39.case.json',
+        ...solver,
+        tmax: 0.05,
+      }),
     )
-    const request = { ...first.request, tmax: 0.05 }
+    const request = {
+      ...first.request,
+      text: await readFile(first.request.solver, 'utf8'),
+      tmax: 0.05,
+    }
     const out = join(folder, 'out.csv')
     const written = await readFile(out, 'utf8')
     // A missing GridKit starts nothing, and the previous output is untouched.
@@ -483,12 +496,23 @@ describe("GridKit's programs on solver files", () => {
     // The first run already read its solver file; the second reads this one.
     await writeFile(
       join(first.folder, 'IEEE39.solver.json'),
-      JSON.stringify({ system_model_file: 'IEEE39.case.json', ...solver, tmax: 0.05 }),
+      JSON.stringify({
+        state_file: 'IEEE39.state.json',
+        system_model_file: 'IEEE39.case.json',
+        ...solver,
+        tmax: 0.05,
+      }),
     )
     const order: string[] = []
     const second = simulate(
       first.kase,
-      { ...first.request, run: randomUUID(), results: randomUUID(), tmax: 0.05 },
+      {
+        ...first.request,
+        text: await readFile(first.request.solver, 'utf8'),
+        run: randomUUID(),
+        results: randomUUID(),
+        tmax: 0.05,
+      },
       stores,
       {
         wasm,
@@ -545,8 +569,7 @@ describe("GridKit's programs on solver files", () => {
     const exported = join(folder, 'exported.csv')
     await results.exportCsv(exported)
     const copy = await readFile(exported, 'utf8')
-    // Matches GridKit's file, except a last row it may have been stopped partway through.
-    expect((await readFile(request.output, 'utf8')).startsWith(copy)).toBe(true)
+    await expect(access(request.output)).rejects.toThrow()
     expect(copy.split('\n').length - 2).toBe(results.progress.frames)
     if (runtime.kind === 'installed') expect(() => process.kill(spawned()!.pid, 0)).toThrow()
     else expect(spawned()).toBeUndefined()

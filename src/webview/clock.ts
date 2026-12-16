@@ -1,7 +1,7 @@
 /** The view's copy of the extension's clock, advanced locally each frame between updates. */
 
-import type { TransportAction } from '../shared/messages.js'
-import { advance, type ClockState, IDLE } from '../shared/transport.js'
+import type { TransportAction } from '../protocol/messages.js'
+import { advance, type ClockState, IDLE } from '../protocol/transport.js'
 import { bridge } from './bridge.js'
 
 export interface Clock {

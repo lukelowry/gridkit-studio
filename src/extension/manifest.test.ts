@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 
 import { contextKeysIn, evaluateWhen, type Manifest, Menus } from '../../tests/menus.js'
-import { catalog, definitionsOf } from '../gridkit/definition.js'
+import { catalog, definitionsOf } from '../library/gridkit/definition.js'
 import {
   commandId,
   COMMANDS,
@@ -13,9 +13,9 @@ import {
   PREFIX,
   viewId,
   VIEWS,
-} from '../shared/ids.js'
-import { menuContext, targetOf } from '../shared/menus.js'
-import { validateSettings } from '../shared/settings.js'
+} from '../protocol/ids.js'
+import { menuContext, targetOf } from '../protocol/menus.js'
+import { validateSettings } from '../protocol/settings.js'
 
 /** A definition covering every class in the bundled catalog. */
 const definition = definitionsOf([...catalog.shapes.values()])
@@ -51,7 +51,7 @@ describe('the manifest', () => {
     const set = new Set([...CONTEXT_KEYS.map(contextKey), ...VSCODE_KEYS])
     for (const { place, when } of menus.clauses()) {
       expect(() => evaluateWhen(when, {}), place + ': ' + when).not.toThrow()
-      const known = place === 'webview/context' ? given : set
+      const known = place === 'webview/context' ? new Set([...given, 'webviewId']) : set
       for (const key of contextKeysIn(when)) expect(known, `${key} in "${when}"`).toContain(key)
     }
   })
@@ -97,7 +97,8 @@ describe('the manifest', () => {
         [contextKey('hasSamples')]: true,
       })
       .map((each) => each.command)
-    expect(list([vm])).toContain(commandId('newMonitor'))
+    expect(title).toContain(commandId('traceScales'))
+    expect(title).toContain(commandId('traceMappings'))
     for (const command of list([vm])) expect(title).toContain(command)
     // Split, as in the title bar, only while the Monitor lists a monitor it does not show.
     expect(list([vm])).toContain(commandId('splitMonitor'))
@@ -146,6 +147,10 @@ describe('the manifest', () => {
       field: { table: 'GenClassical', field: 'ports.pmech' },
     }
     const context = menuContext(summary, target)
+    expect(context['gridkitStudio.sampled']).toBe(false)
+    expect(menuContext(summary, target, { listed: [target.field] })['gridkitStudio.sampled']).toBe(
+      true,
+    )
     expect(targetOf(context)).toEqual(target)
     expect(context['gridkitStudio.scope']).toBe('value')
     // An element right-clicked in the Network targets the element alone.

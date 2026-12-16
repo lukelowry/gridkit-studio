@@ -1,12 +1,12 @@
 /** Reads case files from disk and builds the summary the extension receives. */
 
-import { Case } from '../gridkit/case.js'
-import type { Catalog } from '../gridkit/definition.js'
-import { rangeIn, type Span } from '../gridkit/offsets.js'
-import { recordingOf } from '../gridkit/recording.js'
+import { Case } from '../library/case.js'
+import type { Catalog } from '../library/gridkit/definition.js'
+import { recordingOf } from '../library/gridkit/recording.js'
+import { rangeIn, type Span } from '../library/offsets.js'
 import { readFile } from '../platform/files.js'
 import { fileURLToPath, nameOf } from '../platform/path.js'
-import { type Revision, revisionOf, type Summary } from '../shared/messages.js'
+import { type Revision, revisionOf, type Summary } from '../protocol/messages.js'
 
 /** The UTF-8 byte order mark, which VS Code leaves out of a file's text. */
 const BOM = [0xef, 0xbb, 0xbf]

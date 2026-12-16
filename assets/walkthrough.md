@@ -1,5 +1,5 @@
 # GridKit Studio
 
-Open a case, select an element, and explore it in Network, Case, or JSON.
+Open a case to explore its network and table. Open a solver to include its initial state, partition colors and available results. Use the Mappings and Scales buttons to adjust the Network and Monitor.
 
-Right-click a `.solver.json` and choose **Run Dynamic Simulation**. GridKit runs the solver file where it is, and the Monitor plots what it writes. Opening the solver file later shows that run again, and playback in the status bar replays it and steps through its samples.
+Right-click a `.solver.json` and choose **Run DynamicSimulation** to regenerate its results. The Monitor lists recorded signals once samples arrive. Use the status bar to play back the run or step through samples.

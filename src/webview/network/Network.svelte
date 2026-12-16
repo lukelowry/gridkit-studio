@@ -2,24 +2,30 @@
   view is destroyed while the page is hidden and reopens at its last camera. -->
 <script lang="ts">
   import type { Camera, Data, Scene, Source } from 'latkit'
-  import { onMount, untrack } from 'svelte'
+  import { onMount } from 'svelte'
 
-  import type { Entity } from '../../shared/document.js'
-  import type { Mappings } from '../../shared/mappings.js'
-  import { revisionOf, type Summary, type ViewState } from '../../shared/messages.js'
-  import { reader, TILTED } from '../../shared/settings.js'
+  import type { Entity } from '../../protocol/document.js'
+  import type { Mappings } from '../../protocol/mappings.js'
+  import { revisionOf, type Summary, type ViewState } from '../../protocol/messages.js'
+  import { reader, TILTED } from '../../protocol/settings.js'
+  import type { CanvasView } from '../../rendering/canvas.js'
+  import { CaseRows } from '../../rendering/data.js'
+  import { bindInteractions } from '../../rendering/interactions.js'
+  import LatkitCanvas from '../../rendering/LatkitCanvas.svelte'
+  import { type Background, mapKey, mapOf, NO_MAP } from '../../rendering/maps.js'
+  import { LatkitPage } from '../../rendering/page.svelte.js'
+  import { ResultTiles } from '../../rendering/results.js'
+  import {
+    caseFit,
+    daylightOf,
+    sampledFields,
+    sceneFields,
+    sceneOf,
+  } from '../../rendering/scenes.js'
+  import { networkLook } from '../../rendering/theme.js'
   import { bridge } from '../bridge.js'
   import { createClock } from '../clock.js'
   import { imageOptions, saveImage, viewShot } from '../export/image.js'
-  import type { CanvasView } from '../latkit/canvas.js'
-  import { CaseRows } from '../latkit/data.js'
-  import { MAX_FRAME_RATE, PlayheadFeed } from '../latkit/frames.js'
-  import { bindInteractions } from '../latkit/interactions.js'
-  import LatkitCanvas from '../latkit/LatkitCanvas.svelte'
-  import { type Background, mapKey, mapOf, NO_MAP } from '../latkit/maps.js'
-  import { LatkitPage } from '../latkit/page.svelte.js'
-  import { caseFit, daylightOf, sampledFields, sceneFields, sceneOf } from '../latkit/scenes.js'
-  import { networkLook } from '../latkit/theme.js'
   import { contextOf, nativeMenu } from '../menu.js'
   import Icon from '../ui/Icon.svelte'
 
@@ -55,12 +61,6 @@
   })
   const fail = page.fail
   const cases = new CaseRows()
-  const feed = new PlayheadFeed({
-    changed() {
-      if (!closed) framesVersion++
-    },
-    failed: fail,
-  })
   const lifetime = new AbortController()
 
   let viewState = $state.raw<ViewState>({})
@@ -68,7 +68,26 @@
   let canvasView = $state.raw<CanvasView>()
   let background = $state.raw<Background>(NO_MAP)
   let busy = $state(true)
-  let framesVersion = $state(0)
+  let feed = $state.raw<ResultTiles>()
+  let tiles = $state.raw<Source[]>([])
+  $effect(() => {
+    const results = viewState.results
+    const current = feed
+    const fields = sampled
+    if (!active || !current || !results) return
+    let obsolete = false
+    void Promise.all(fields.map(([table, name]) => current.field(results, table, name))).then(
+      (next) => {
+        if (!obsolete) tiles = next
+      },
+      (error) => {
+        if (!obsolete) fail(error)
+      },
+    )
+    return () => {
+      obsolete = true
+    }
+  })
   let previousCamera = $state.raw<CaseCamera>()
 
   let closed = false
@@ -109,7 +128,6 @@
   })
   const scene = $derived.by((): Scene | undefined => {
     void page.themeVersion
-    void framesVersion
     if (!loadedCase) return undefined
     const { data, summary, fields } = loadedCase
     const waitingForLabels =
@@ -121,14 +139,17 @@
     return sceneOf(data, summary.definition, display, networkLook(settings), {
       mappings,
       results: viewState.results,
-      sampled: feed.source,
+      sampled: (table, name) => {
+        void tiles
+        return feed?.source(table, name)
+      },
+      legends: true,
       background,
       daylight,
     })
   })
   const sources = $derived.by((): Source[] => {
-    void framesVersion
-    return loadedCase ? [loadedCase.data, ...background.sources, ...feed.sources] : []
+    return loadedCase ? [loadedCase.data, ...background.sources, ...tiles] : []
   })
   /** The camera a new view opens at: the last view's, else the one saved for this case. Without
    *  either, the view fits the whole case. */
@@ -143,37 +164,17 @@
       : [],
   )
 
-  function covered(at: number): boolean {
-    return !sampled.length || feed.covers(sampled, at, clock.state.status !== 'playing')
-  }
-
-  function prefetch(at: number) {
-    if (!active || !loadedCase) return
-    const results = viewState.results
-    if (results?.frames && sampled.length)
-      feed
-        .ahead(sampled, at, {
-          results,
-          playing: clock.state.status === 'playing',
-          rate: clock.state.rate,
-          frameRate: MAX_FRAME_RATE,
-        })
-        .catch(() => {})
-  }
-
   const clock = createClock((at) => {
-    prefetch(at)
-    if (canvasView && active && covered(at)) canvasView.view.at = at
+    if (canvasView && active) canvasView.view.at = at
   }, follow)
 
   function follow() {
     const view = canvasView?.view
     page.follow(
       !!view && clock.state.status === 'playing',
-      () => (view && covered(clock.now()) ? [view] : []),
+      () => (view ? [view] : []),
       () => {
         const at = clock.now()
-        prefetch(at)
         return at
       },
     )
@@ -256,10 +257,6 @@
     if (!busy) void loadBackground()
   })
   $effect(() => {
-    const mapped = sampled
-    untrack(() => feed.keep(mapped))
-  })
-  $effect(() => {
     if (canvasView) canvasView.view.orbit = settings.get('network.orbit')
   })
   // Setting only the pitch keeps any pending fit.
@@ -267,9 +264,9 @@
     if (canvasView) canvasView.view.camera = { pitch: tilt }
   })
   $effect(() => {
-    void framesVersion
+    void tiles
     void loadedCase
-    if (canvasView && covered(clock.now())) canvasView.view.at = clock.now()
+    if (canvasView) canvasView.view.at = clock.now()
   })
   // Show the selection, and frame it unless it was picked in this view.
   $effect(() => {
@@ -303,8 +300,9 @@
           cases.clear()
         }
         if (previous.uri !== viewState.uri || previous.results?.id !== viewState.results?.id) {
-          feed.clear()
-          framesVersion++
+          feed?.clear()
+          feed = viewState.results ? new ResultTiles(viewState.results.id) : undefined
+          tiles = []
         }
         const next = viewState.summary
         if (next && !viewState.stale) {
@@ -326,8 +324,10 @@
             })
             .catch(fail)
         }
-        prefetch(clock.now())
-        if (!viewState.summary && viewState.error) busy = false
+        if (!viewState.summary && viewState.error) {
+          loadedCase = undefined
+          busy = false
+        }
       } else if (message.kind === 'action') {
         if (message.command === 'reloadView') void page.open()
         else if (message.command === 'fitAll' && canvasView && loadedCase)
@@ -383,8 +383,8 @@
         lost: gpu.lost,
         at: view.at,
         requestedAt: clock.now(),
-        covered: covered(clock.now()),
-        windows: feed.spans,
+        covered: view.complete,
+        recordings: tiles.length,
         mappings: drawnMappings,
       }
     }
@@ -401,7 +401,7 @@
       const { view } = opened
       // complete describes the last frame. A replacement source may still need its first draw.
       await view.done({ signal: opened.lifetime })
-      const source = feed.source('Bus', field)
+      const source = feed?.source('Bus', field)
       if (!source) return null
       const snapshot = view.snapshot(source.name)
       try {
@@ -425,7 +425,7 @@
       lifetime.abort()
       off()
       clock.stop()
-      feed.clear()
+      feed?.clear()
       cases.clear()
       page.destroy()
     }

@@ -8,11 +8,11 @@ import { randomUUID } from '../platform/crypto.js'
 import { rm } from '../platform/files.js'
 import { browser, tmpdir } from '../platform/host.js'
 import { join, nameOf } from '../platform/path.js'
-import { display } from '../shared/cells.js'
-import { type Field, sameField, tableDefinition, tableLabel } from '../shared/document.js'
-import { caseStem } from '../shared/format.js'
-import type { Monitor, Summary } from '../shared/messages.js'
-import { monitorName, monitorWith } from '../shared/monitors.js'
+import { display } from '../protocol/cells.js'
+import { type Field, sameField, tableDefinition, tableLabel } from '../protocol/document.js'
+import { caseStem } from '../protocol/format.js'
+import type { Monitor, Summary } from '../protocol/messages.js'
+import { monitorName, monitorWith } from '../protocol/monitors.js'
 import { askRange, type Commands, type Context } from './commands.js'
 import { exported, publish } from './exports.js'
 import { reference } from './uris.js'
@@ -37,19 +37,18 @@ export function registerMonitor({ studio, command, focus, rows }: Commands) {
     if (!monitor) throw new Error('The case records no signals.')
     return monitor
   }
-  /** Prompts for an element of `type` with live search. With `every`, the first item stands for
-   *  every element and resolves null. */
+  /** Search within the recording. Null selects all recorded elements. */
   const pickElement = (
     summary: Summary,
     type: string,
-    every?: string,
+    ids: readonly Id[],
   ): Promise<Id | null | undefined> => {
     type Item = vscode.QuickPickItem & { id: Id | null }
     const picker = vscode.window.createQuickPick<Item>()
     picker.title = 'Choose ' + tableLabel(summary.definition, type)
     picker.placeholder = 'Search names or IDs'
     picker.matchOnDescription = true
-    const first: Item[] = every ? [{ label: every, id: null, alwaysShow: true }] : []
+    const first: Item[] = [{ label: 'Every recorded element', id: null, alwaysShow: true }]
     let generation = 0
     let timer: ReturnType<typeof setTimeout> | undefined
     let controller: AbortController | undefined
@@ -66,8 +65,8 @@ export function registerMonitor({ studio, command, focus, rows }: Commands) {
             table: type,
             fields: name ? [name] : [],
             offset: 0,
-            // Fetch every match; the picker scrolls.
-            limit: Math.max(1, summary.counts[type] ?? 1),
+            ids,
+            limit: Math.max(1, ids.length),
             ...(picker.value ? { search: picker.value } : {}),
           },
           controller.signal,
@@ -119,7 +118,13 @@ export function registerMonitor({ studio, command, focus, rows }: Commands) {
     const { session, element, field } = context
     if (!element) return
     const summary = await context.summary()
-    const own = session.monitors.filter((monitor) => monitor.table === element.table)
+    const own = session.monitors.filter(
+      (monitor) =>
+        monitor.table === element.table &&
+        session.results?.outputs.some(
+          (output) => sameField(output, monitor) && output.ids.includes(element.id),
+        ),
+    )
     if (!own.length)
       throw new Error(`No ${tableLabel(summary.definition, element.table)} signal is recorded.`)
     const monitor =
@@ -129,10 +134,27 @@ export function registerMonitor({ studio, command, focus, rows }: Commands) {
     session.showMonitor(monitor)
     await focus(session, 'monitor', element)
   })
-  // Disabled in the manifest: a new monitor records another signal, which means writing the case's
-  // mon lists, and Studio opens case files read-only.
-  command('newMonitor', () => {
-    throw new Error('Studio opens case files read-only, so it cannot record another signal.')
+  command('traceMappings', async (context) => {
+    const { session } = context
+    const monitor = await pickMonitor(await context.summary(), session.monitors, 'Monitor Mappings')
+    if (monitor) session.showMonitor(monitor)
+  })
+  command('traceScales', async (context) => {
+    const { session } = context
+    const summary = await context.summary()
+    const picked = await vscode.window.showQuickPick(
+      [
+        { label: 'Time Window', monitor: undefined },
+        ...session.shown.map((monitor) => ({
+          label: monitorName(summary.definition, monitor),
+          monitor,
+        })),
+      ],
+      { title: 'Monitor Scales' },
+    )
+    if (!picked) return
+    if (!picked.monitor) return timeWindow(context)
+    await valueRange(context, picked.monitor)
   })
   command('splitMonitor', async (context) => {
     const { session } = context
@@ -155,12 +177,14 @@ export function registerMonitor({ studio, command, focus, rows }: Commands) {
   command('nextMonitor', ({ session }) => session.cycle(1))
   command('chooseElement', async (context) => {
     const monitor = monitorOf(context)
-    const id = await pickElement(await context.summary(), monitor.table, 'Every element')
+    const output = context.session.results?.outputs.find((each) => sameField(each, monitor))
+    if (!output) return
+    const id = await pickElement(await context.summary(), monitor.table, output.ids)
+    if (!context.session.results?.outputs.includes(output)) return
     if (id !== undefined)
       context.session.setMonitor(monitorWith(monitor, id ?? undefined, monitor.range))
   })
-  command('valueRange', async (context) => {
-    const monitor = monitorOf(context)
+  const valueRange = async (context: Context, monitor: Monitor) => {
     const { definition } = await context.summary()
     const range = await askRange(
       'Value Range of ' + monitorName(definition, monitor),
@@ -169,23 +193,18 @@ export function registerMonitor({ studio, command, focus, rows }: Commands) {
     )
     if (range !== undefined)
       context.session.setMonitor(monitorWith(monitor, monitor.id, range ?? undefined))
-  })
-  command('timeWindow', async ({ session }) => {
+  }
+  command('valueRange', (context) => valueRange(context, monitorOf(context)))
+  const timeWindow = async ({ session }: Context) => {
     const range = await askRange(
       'Time Window [s]',
       session.window ?? session.results?.domain,
       'shows the whole run',
     )
     if (range !== undefined) session.setWindow(range ?? undefined)
-  })
+  }
+  command('timeWindow', timeWindow)
 
-  command('openResults', async ({ session }) => {
-    const selected = await vscode.window.showOpenDialog({
-      filters: { 'GridKit results': ['csv'] },
-      canSelectMany: false,
-    })
-    if (selected?.[0]) await session.load(reference(selected[0]))
-  })
   command('exportCsv', async ({ session }) => {
     const { results } = session
     if (!results) throw new Error('There are no results to export.')

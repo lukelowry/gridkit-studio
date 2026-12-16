@@ -3,9 +3,9 @@
 
 import * as vscode from 'vscode'
 
-import { shownColumns, shownType, tableFields } from '../shared/cells.js'
-import { fieldDefinition, leaf, tableDefinition, tableLabel } from '../shared/document.js'
-import type { Summary } from '../shared/messages.js'
+import { shownColumns, shownType, tableFields } from '../protocol/cells.js'
+import { fieldDefinition, leaf, tableDefinition, tableLabel } from '../protocol/document.js'
+import type { Summary } from '../protocol/messages.js'
 import type { Commands, Context } from './commands.js'
 
 export function registerTable({ command, valuesOf }: Commands) {

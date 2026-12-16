@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { setup, suite, suiteSetup, test } from 'mocha'
 import * as vscode from 'vscode'
 
-import type { Field } from '../../src/shared/document.js'
+import type { Field } from '../../src/protocol/document.js'
 import { type Bench, bench, folder, until } from './studio.js'
 
 const VM = { table: 'Bus', field: 'Vm' }
@@ -33,7 +33,7 @@ suite('Runs', function () {
     await host.recordOnly('Bus', [])
     await vscode.commands.executeCommand('gridkitStudio.runSimulation', host.solver)
     const [error] = host.takeErrors()
-    assert.match(error!, /records nothing/)
+    assert.match(error!, /No records/)
     assert.equal(host.session.run, undefined)
   })
 
@@ -72,6 +72,7 @@ suite('Runs', function () {
     assert.deepEqual(fields(host.session.shown), [VM])
     await vscode.commands.executeCommand('gridkitStudio.clearResults')
     assert.equal(host.studio.get(host.key)?.results, undefined)
+    await host.follow()
     await vscode.window.showTextDocument(host.solver)
     const shown = await until(
       () => (host.session.results?.growing === false ? host.session.results : undefined),
@@ -83,6 +84,12 @@ suite('Runs', function () {
     // The monitors are what the shown results hold, until the next run, which lists and shows
     // what it recorded.
     await host.record('Bus', ['Va'])
+    // The case and output are reloaded asynchronously against the new case revision.
+    const updated = await host.studio.files.read(host.key)
+    await until(
+      () => host.session.results?.revision.version === updated.version,
+      'existing output is matched against the edited model',
+    )
     assert.deepEqual(fields(host.session.monitors), [VM])
     // A run starts only from its solver file's menu.
     const again = await host.run()
@@ -92,8 +99,9 @@ suite('Runs', function () {
     assert.deepEqual(fields(host.session.shown), [va])
   })
 
-  test('follows a live run, and a stop keeps what it wrote', async () => {
+  test('follows a live run, and a stop never publishes partial output', async () => {
     await host.writeSolver({ tmax: 1000, dt_monitor: 0.001, events: [] })
+    await host.follow(host.solver)
     const before = host.session.run?.id
     host.command('gridkitStudio.runSimulation', host.solver)
     const { session } = host
@@ -102,6 +110,10 @@ suite('Runs', function () {
       'live samples arrive',
       60_000,
     )
+    // Repeat the reload a delayed save event would trigger while this run is active.
+    const liveId = session.run?.id
+    await host.studio.files.reload(session.uri)
+    assert.equal(session.run?.id, liveId)
     assert.equal(session.run?.state, 'running')
     assert.equal(session.transport.state.follow, true)
     // The span covers the solver file's whole run, however much has arrived.
@@ -113,14 +125,7 @@ suite('Runs', function () {
     await vscode.commands.executeCommand('gridkitStudio.stopSimulation')
     const run = await host.nextRun(before)
     assert.equal(run.state, 'cancelled')
-    const results = await until(
-      () => (session.results?.growing === false ? session.results : undefined),
-      'what it wrote read through',
-    )
-    assert.ok(results.frames > 0 && results.domain[1] < 1000)
-    assert.equal(results.span?.[1], 1000, 'a stopped run keeps its window')
-    await vscode.commands.executeCommand('gridkitStudio.previousSample')
-    assert.ok(session.transport.currentT() < results.domain[1], 'what it wrote plays')
+    assert.notEqual(session.results?.id, run.id)
   })
 
   test('explains once why GridKit could not finish, and runs again', async () => {

@@ -3,11 +3,11 @@ import * as vscode from 'vscode'
 import { nonce as makeNonce, randomUUID } from '../platform/crypto.js'
 import { basename } from '../platform/path.js'
 import { nameOf } from '../platform/path.js'
-import { shownType } from '../shared/cells.js'
-import { isRange } from '../shared/data.js'
-import { isEntity, sameField, tableLabel } from '../shared/document.js'
-import { errorOf, problemOf, superseded } from '../shared/errors.js'
-import { commandId, isCaseFile, viewId } from '../shared/ids.js'
+import { shownType } from '../protocol/cells.js'
+import { isRange } from '../protocol/data.js'
+import { isEntity, sameField, tableLabel } from '../protocol/document.js'
+import { errorOf, problemOf, superseded } from '../protocol/errors.js'
+import { commandId, isDocument, viewId } from '../protocol/ids.js'
 import {
   type ExportStatus,
   framingOf,
@@ -19,15 +19,15 @@ import {
   type ViewKind,
   type ViewMessage,
   type ViewState,
-} from '../shared/messages.js'
-import { isField, monitorWith } from '../shared/monitors.js'
-import { type Answerer, answerer, type Handlers } from '../shared/rpc.js'
-import { type DisplaySettings, isExportKey, validateSettings } from '../shared/settings.js'
-import { changes } from '../shared/state.js'
+} from '../protocol/messages.js'
+import { isField, monitorWith } from '../protocol/monitors.js'
+import { type Answerer, answerer, type Handlers } from '../protocol/rpc.js'
+import { type DisplaySettings, isExportKey, validateSettings } from '../protocol/settings.js'
+import { changes } from '../protocol/state.js'
+import type { Studio } from '../workspace/studio.js'
 import { ExportFiles } from './exports.js'
 import { packed } from './packed.js'
 import { setDisplay } from './settings.js'
-import type { Studio } from './studio.js'
 
 /** The views driven by a clock, including an export, which plays at its own speed. */
 const CLOCKED: ReadonlySet<ViewKind> = new Set(['network', 'monitor', 'export'])
@@ -169,7 +169,7 @@ class View {
           if (this.#visible) {
             // Bringing a canvas to the front makes its case the active case.
             const { uri } = this.#of
-            if ('active' in panel && panel.active && uri && isCaseFile(uri)) studio.activate(uri)
+            if ('active' in panel && panel.active && uri && isDocument(uri)) studio.activate(uri)
             void this.update().then(() => this.tick(), report)
           } else if (hidden === 'destroyed') {
             // The webview and its requests are gone; the replacement sends 'ready'.
@@ -425,7 +425,7 @@ class View {
     const { studio } = this
     const { worker } = studio.client
     return {
-      frames: (input, signal) => worker.call('frames', input, signal),
+      recording: (input, signal) => worker.call('recording', input, signal),
       tile: (input, signal) => worker.call('tile', input, signal),
       sample: (input, signal) => worker.call('sample', input, signal),
       caseRows: (input, signal) => worker.call('caseRows', input, signal),
@@ -532,7 +532,8 @@ export function registerViews(studio: Studio) {
     // active when an editor comes to the front, not on load, or the last of several would win.
     openCustomDocument(uri) {
       const key = uri.toString()
-      if (!isCaseFile(key)) throw new Error('GridKit Studio shows saved .case.json files.')
+      if (!isDocument(key))
+        throw new Error('GridKit Studio shows saved .case.json or .solver.json files.')
       studio.hold(key, 'document')
       return { uri, dispose: () => studio.release(key, 'document') }
     },

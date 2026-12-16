@@ -1,11 +1,10 @@
-/** Reads Studio's VS Code settings. src/shared/settings.ts defines each setting and its default. */
+/** Reads Studio's VS Code settings. src/protocol/settings.ts defines each setting and its default. */
 
 import * as vscode from 'vscode'
 
-import { PROGRAM } from '../gridkit/index.js'
 import { dirname, resolve } from '../platform/path.js'
-import { PREFIX } from '../shared/ids.js'
-import type { GridKit } from '../shared/messages.js'
+import { PREFIX } from '../protocol/ids.js'
+import type { GridKit } from '../protocol/messages.js'
 import {
   defaults,
   type DisplaySettings,
@@ -16,7 +15,8 @@ import {
   type Settings,
   validateSettings,
   type ViewSettings,
-} from '../shared/settings.js'
+} from '../protocol/settings.js'
+import { PROGRAM } from '../solver/index.js'
 
 const MIB = 1 << 20
 

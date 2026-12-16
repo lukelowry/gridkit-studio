@@ -11,8 +11,8 @@
     rowsOf,
     shownColumns,
     shownType,
-  } from '../../shared/cells.js'
-  import type { TableRequest } from '../../shared/data.js'
+  } from '../../protocol/cells.js'
+  import type { TableRequest } from '../../protocol/data.js'
   import {
     type Entity,
     entityKey,
@@ -20,10 +20,10 @@
     leaf,
     tableDefinition,
     tableLabel,
-  } from '../../shared/document.js'
-  import { channelsOf, shortNames } from '../../shared/mappings.js'
-  import { menuContext } from '../../shared/menus.js'
-  import { revisionOf, type TableState, type ViewState } from '../../shared/messages.js'
+  } from '../../protocol/document.js'
+  import { channelsOf, shortNames } from '../../protocol/mappings.js'
+  import { menuContext } from '../../protocol/menus.js'
+  import { revisionOf, type TableState, type ViewState } from '../../protocol/messages.js'
   import { bridge } from '../bridge.js'
 
   type Row = ReturnType<typeof rowsOf>[number]
@@ -143,7 +143,12 @@
               ...(field && { field: { table: type, field } }),
               ...(id !== null && { element: { table: type, id } }),
             },
-            { mappings: viewState.mappings, sort: order, filtered: !!(filter || equal) },
+            {
+              mappings: viewState.mappings,
+              listed: viewState.monitors,
+              sort: order,
+              filtered: !!(filter || equal),
+            },
           ),
         )
       : '{}'

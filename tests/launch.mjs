@@ -90,8 +90,13 @@ try {
   )
   const workspace = path.join(run, 'workspace')
   await mkdir(workspace)
-  for (const file of ['IEEE39.case.json', 'IEEE39.solver.json'])
-    await copyFile(path.join(root, 'cases', file), path.join(workspace, file))
+  for (const file of [
+    'IEEE39.case.json',
+    'IEEE39.solver.json',
+    'IEEE39.state.json',
+    'IEEE39.partition.json',
+  ])
+    await copyFile(path.join(root, 'cases', 'IEEE39', file), path.join(workspace, file))
 
   const executable =
     process.env.VSCODE_EXECUTABLE_PATH ??

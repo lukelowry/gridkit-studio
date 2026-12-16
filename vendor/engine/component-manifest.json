@@ -1,0 +1,2495 @@
+[
+  {
+    "class": "Regca",
+    "description": "WECC renewable generator/converter model",
+    "parameters": [
+      {
+        "name": "mva",
+        "units": "MVA",
+        "symbol": "S^\\mathrm{base}",
+        "description": "REGCA component power base"
+      },
+      {
+        "name": "Tg",
+        "units": "s",
+        "symbol": "T_\\mathrm{g}",
+        "description": "Converter current-control lag time constant"
+      },
+      {
+        "name": "TM",
+        "units": "s",
+        "symbol": "T_M",
+        "description": "Terminal voltage sensor time constant"
+      },
+      {
+        "name": "Rqmax",
+        "units": "p.u./s",
+        "symbol": "R_q^{\\max}",
+        "description": "Reactive-current recovery positive rate limit"
+      },
+      {
+        "name": "Rqmin",
+        "units": "p.u./s",
+        "symbol": "R_q^{\\min}",
+        "description": "Reactive-current recovery negative rate limit"
+      },
+      {
+        "name": "Rpmax",
+        "units": "p.u./s",
+        "symbol": "R_p^{\\max}",
+        "description": "Active-current magnitude recovery rate limit"
+      },
+      {
+        "name": "sL",
+        "units": "binary",
+        "symbol": "s_L",
+        "description": "LVPL switch"
+      },
+      {
+        "name": "IL1",
+        "units": "p.u.",
+        "symbol": "I_{L1}",
+        "description": "LVPL upper-current ceiling"
+      },
+      {
+        "name": "VL0",
+        "units": "p.u.",
+        "symbol": "V_{L0}",
+        "description": "LVPL zero-crossing voltage"
+      },
+      {
+        "name": "VL1",
+        "units": "p.u.",
+        "symbol": "V_{L1}",
+        "description": "LVPL upper breakpoint voltage"
+      },
+      {
+        "name": "VA0",
+        "units": "p.u.",
+        "symbol": "V_{A0}",
+        "description": "LVACM lower breakpoint voltage"
+      },
+      {
+        "name": "VA1",
+        "units": "p.u.",
+        "symbol": "V_{A1}",
+        "description": "LVACM upper breakpoint voltage"
+      },
+      {
+        "name": "Vhvmax",
+        "units": "p.u.",
+        "symbol": "V_\\mathrm{hv}^{\\max}",
+        "description": "Terminal-voltage ceiling"
+      },
+      {
+        "name": "Qmin",
+        "units": "p.u.",
+        "symbol": "Q^{\\min}",
+        "description": "Optional case-file compatibility parameter, unused by the model"
+      },
+      {
+        "name": "Khv",
+        "units": "p.u.",
+        "symbol": "K_\\mathrm{hv}",
+        "description": "Optional case-file compatibility parameter, unused by the model"
+      },
+      {
+        "name": "Xe",
+        "units": "p.u.",
+        "symbol": "X_\\mathrm{e}",
+        "description": "Optional case-file compatibility parameter, unused by the model"
+      }
+    ],
+    "buses": [
+      {
+        "name": "bus",
+        "description": "Terminal bus voltage"
+      }
+    ],
+    "inputs": [
+      {
+        "name": "ipcmd",
+        "description": "Active-current command input, system base"
+      },
+      {
+        "name": "iqcmd",
+        "description": "Reactive-current command input, system base"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "ir",
+        "description": "Terminal-current real-component output, system base"
+      },
+      {
+        "name": "ii",
+        "description": "Terminal-current imaginary-component output, system base"
+      },
+      {
+        "name": "pbranch",
+        "description": "Branch active-power output, system base"
+      },
+      {
+        "name": "qbranch",
+        "description": "Branch reactive-power output, system base"
+      }
+    ],
+    "monitors": [
+      {
+        "name": "ir",
+        "units": "p.u.",
+        "description": "Real current injection, system base"
+      },
+      {
+        "name": "ii",
+        "units": "p.u.",
+        "description": "Imaginary current injection, system base"
+      },
+      {
+        "name": "p",
+        "units": "p.u.",
+        "description": "Active-power output, system base"
+      },
+      {
+        "name": "q",
+        "units": "p.u.",
+        "description": "Reactive-power output, system base"
+      }
+    ],
+    "initial_values": [
+      {
+        "name": "ir",
+        "units": "p.u.",
+        "description": "Initial real terminal current into the bus on system base, defaults to zero"
+      },
+      {
+        "name": "ii",
+        "units": "p.u.",
+        "description": "Initial imaginary terminal current into the bus on system base, defaults to zero"
+      },
+      {
+        "name": "in_service",
+        "units": "binary",
+        "description": "Initial service status, defaults to true"
+      }
+    ]
+  },
+  {
+    "class": "Branch",
+    "description": "Two-terminal pi branch with an optional off-nominal tap and phase shift",
+    "parameters": [
+      {
+        "name": "R",
+        "units": "p.u.",
+        "symbol": "R",
+        "description": "Branch series resistance"
+      },
+      {
+        "name": "X",
+        "units": "p.u.",
+        "symbol": "X",
+        "description": "Branch series reactance"
+      },
+      {
+        "name": "G",
+        "units": "p.u.",
+        "symbol": "G",
+        "description": "Total line shunt conductance"
+      },
+      {
+        "name": "B",
+        "units": "p.u.",
+        "symbol": "B",
+        "description": "Total line shunt susceptance"
+      },
+      {
+        "name": "Gmag",
+        "units": "p.u.",
+        "symbol": "G_\\mathrm{mag}",
+        "description": "Magnetizing shunt conductance at bus 1"
+      },
+      {
+        "name": "Bmag",
+        "units": "p.u.",
+        "symbol": "B_\\mathrm{mag}",
+        "description": "Magnetizing shunt susceptance at bus 1"
+      }
+    ],
+    "buses": [
+      {
+        "name": "bus1",
+        "description": "Required bus-1 terminal, the tapped side"
+      },
+      {
+        "name": "bus2",
+        "description": "Required bus-2 terminal"
+      }
+    ],
+    "inputs": [],
+    "outputs": [],
+    "monitors": [
+      {
+        "name": "ir1",
+        "units": "p.u.",
+        "description": "Terminal current into bus 1, real component"
+      },
+      {
+        "name": "ii1",
+        "units": "p.u.",
+        "description": "Terminal current into bus 1, imaginary component"
+      },
+      {
+        "name": "im1",
+        "units": "p.u.",
+        "description": "Terminal current magnitude, bus 1"
+      },
+      {
+        "name": "p1",
+        "units": "p.u.",
+        "description": "Active power entering bus 1"
+      },
+      {
+        "name": "q1",
+        "units": "p.u.",
+        "description": "Reactive power entering bus 1"
+      },
+      {
+        "name": "ir2",
+        "units": "p.u.",
+        "description": "Terminal current into bus 2, real component"
+      },
+      {
+        "name": "ii2",
+        "units": "p.u.",
+        "description": "Terminal current into bus 2, imaginary component"
+      },
+      {
+        "name": "im2",
+        "units": "p.u.",
+        "description": "Terminal current magnitude, bus 2"
+      },
+      {
+        "name": "p2",
+        "units": "p.u.",
+        "description": "Active power entering bus 2"
+      },
+      {
+        "name": "q2",
+        "units": "p.u.",
+        "description": "Reactive power entering bus 2"
+      }
+    ],
+    "initial_values": [
+      {
+        "name": "ir1",
+        "units": "p.u.",
+        "description": "Initial real current into bus 1 on system base"
+      },
+      {
+        "name": "ii1",
+        "units": "p.u.",
+        "description": "Initial imaginary current into bus 1 on system base"
+      },
+      {
+        "name": "ir2",
+        "units": "p.u.",
+        "description": "Initial real current into bus 2 on system base"
+      },
+      {
+        "name": "ii2",
+        "units": "p.u.",
+        "description": "Initial imaginary current into bus 2 on system base"
+      },
+      {
+        "name": "in_service",
+        "units": "binary",
+        "description": "Initial service status, defaults to true"
+      },
+      {
+        "name": "tap",
+        "units": "p.u.",
+        "description": "Initial off-nominal tap magnitude on the bus-1 side, defaults to one"
+      },
+      {
+        "name": "phase",
+        "units": "rad",
+        "description": "Initial phase-shift angle, defaults to zero"
+      }
+    ]
+  },
+  {
+    "class": "LoadZ",
+    "description": "Static constant-impedance load model",
+    "parameters": [
+      {
+        "name": "R",
+        "units": "p.u.",
+        "symbol": "R",
+        "description": "Load resistance"
+      },
+      {
+        "name": "X",
+        "units": "p.u.",
+        "symbol": "X",
+        "description": "Load reactance"
+      }
+    ],
+    "buses": [
+      {
+        "name": "bus",
+        "description": "Terminal bus"
+      }
+    ],
+    "inputs": [],
+    "outputs": [],
+    "monitors": [
+      {
+        "name": "p",
+        "units": "p.u.",
+        "description": "Active power injected into the connected bus"
+      },
+      {
+        "name": "q",
+        "units": "p.u.",
+        "description": "Reactive power injected into the connected bus"
+      }
+    ],
+    "initial_values": [
+      {
+        "name": "ir",
+        "units": "p.u.",
+        "description": "Initial real terminal current into the bus on system base"
+      },
+      {
+        "name": "ii",
+        "units": "p.u.",
+        "description": "Initial imaginary terminal current into the bus on system base"
+      },
+      {
+        "name": "in_service",
+        "units": "binary",
+        "description": "Initial service status, defaults to true"
+      }
+    ]
+  },
+  {
+    "class": "LoadZIP",
+    "description": "Static constant-impedance, constant-current, and constant-power load model",
+    "parameters": [
+      {
+        "name": "alphaI",
+        "units": "-",
+        "symbol": "\\alpha_I",
+        "description": "Constant current load fraction"
+      },
+      {
+        "name": "alphaP",
+        "units": "-",
+        "symbol": "\\alpha_P",
+        "description": "Constant power load fraction"
+      }
+    ],
+    "buses": [
+      {
+        "name": "bus",
+        "description": "Terminal bus"
+      }
+    ],
+    "inputs": [],
+    "outputs": [],
+    "monitors": [
+      {
+        "name": "ir",
+        "units": "p.u.",
+        "description": "Terminal current, real component"
+      },
+      {
+        "name": "ii",
+        "units": "p.u.",
+        "description": "Terminal current, imaginary component"
+      },
+      {
+        "name": "im",
+        "units": "p.u.",
+        "description": "Terminal current magnitude"
+      },
+      {
+        "name": "p",
+        "units": "p.u.",
+        "description": "Active power injected into the connected bus"
+      },
+      {
+        "name": "q",
+        "units": "p.u.",
+        "description": "Reactive power injected into the connected bus"
+      }
+    ],
+    "initial_values": [
+      {
+        "name": "ir",
+        "units": "p.u.",
+        "description": "Initial real terminal current into the bus on system base, defaults to zero"
+      },
+      {
+        "name": "ii",
+        "units": "p.u.",
+        "description": "Initial imaginary terminal current into the bus on system base, defaults to zero"
+      },
+      {
+        "name": "in_service",
+        "units": "binary",
+        "description": "Initial service status, defaults to true"
+      }
+    ]
+  },
+  {
+    "class": "Genrou",
+    "description": "Round-rotor synchronous machine model",
+    "parameters": [
+      {
+        "name": "H",
+        "units": "s",
+        "symbol": "H",
+        "description": "Rotor inertia"
+      },
+      {
+        "name": "D",
+        "units": "p.u.",
+        "symbol": "D",
+        "description": "Damping coefficient"
+      },
+      {
+        "name": "Ra",
+        "units": "p.u.",
+        "symbol": "R_\\mathrm{a}",
+        "description": "Winding resistance"
+      },
+      {
+        "name": "Tdop",
+        "units": "s",
+        "symbol": "T'_{d0}",
+        "description": "Open circuit direct axis transient time constant"
+      },
+      {
+        "name": "Tdopp",
+        "units": "s",
+        "symbol": "T''_{d0}",
+        "description": "Open circuit direct axis sub-transient time constant"
+      },
+      {
+        "name": "Tqop",
+        "units": "s",
+        "symbol": "T'_{q0}",
+        "description": "Open circuit quadrature axis transient time constant"
+      },
+      {
+        "name": "Tqopp",
+        "units": "s",
+        "symbol": "T''_{q0}",
+        "description": "Open circuit quadrature axis sub-transient time constant"
+      },
+      {
+        "name": "Xd",
+        "units": "p.u.",
+        "symbol": "X_d",
+        "description": "Direct axis synchronous reactance"
+      },
+      {
+        "name": "Xdp",
+        "units": "p.u.",
+        "symbol": "X'_{d}",
+        "description": "Direct axis transient reactance"
+      },
+      {
+        "name": "Xdpp",
+        "units": "p.u.",
+        "symbol": "X''_{d}",
+        "description": "Direct axis sub-transient reactance"
+      },
+      {
+        "name": "Xq",
+        "units": "p.u.",
+        "symbol": "X_q",
+        "description": "Quadrature axis synchronous reactance"
+      },
+      {
+        "name": "Xqp",
+        "units": "p.u.",
+        "symbol": "X'_{q}",
+        "description": "Quadrature axis transient reactance"
+      },
+      {
+        "name": "Xqpp",
+        "units": "p.u.",
+        "symbol": "X''_{q}",
+        "description": "Quadrature axis sub-transient reactance"
+      },
+      {
+        "name": "Xl",
+        "units": "p.u.",
+        "symbol": "X_{\\ell}",
+        "description": "Stator leakage reactance"
+      },
+      {
+        "name": "S10",
+        "units": "p.u.",
+        "symbol": "S_{10}",
+        "description": "Saturation factor at 1.0 pu flux"
+      },
+      {
+        "name": "S12",
+        "units": "p.u.",
+        "symbol": "S_{12}",
+        "description": "Saturation factor at 1.2 pu flux"
+      },
+      {
+        "name": "mva",
+        "units": "MVA",
+        "symbol": "S^\\mathrm{base}",
+        "description": "Machine power base"
+      }
+    ],
+    "buses": [
+      {
+        "name": "bus",
+        "description": "Terminal bus"
+      }
+    ],
+    "inputs": [
+      {
+        "name": "pmech",
+        "description": "Mechanical-power input"
+      },
+      {
+        "name": "efd",
+        "description": "Field-voltage input"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "speed",
+        "description": "Machine speed-deviation output"
+      }
+    ],
+    "monitors": [
+      {
+        "name": "ir",
+        "units": "p.u.",
+        "description": "Terminal current, real component, system base"
+      },
+      {
+        "name": "ii",
+        "units": "p.u.",
+        "description": "Terminal current, imaginary component, system base"
+      },
+      {
+        "name": "p",
+        "units": "p.u.",
+        "description": "Active power, system base"
+      },
+      {
+        "name": "q",
+        "units": "p.u.",
+        "description": "Reactive power, system base"
+      },
+      {
+        "name": "delta",
+        "units": "rad",
+        "description": "Machine internal rotor angle"
+      },
+      {
+        "name": "omega",
+        "units": "p.u.",
+        "description": "Machine speed deviation"
+      },
+      {
+        "name": "speed",
+        "units": "p.u.",
+        "description": "Per-unit machine speed"
+      }
+    ],
+    "initial_values": [
+      {
+        "name": "ir",
+        "units": "p.u.",
+        "description": "Initial real terminal current into the bus on system base, defaults to zero"
+      },
+      {
+        "name": "ii",
+        "units": "p.u.",
+        "description": "Initial imaginary terminal current into the bus on system base, defaults to zero"
+      },
+      {
+        "name": "in_service",
+        "units": "binary",
+        "description": "Initial service status, defaults to true"
+      }
+    ]
+  },
+  {
+    "class": "Gensal",
+    "description": "Fifth-order salient-pole synchronous machine model",
+    "parameters": [
+      {
+        "name": "H",
+        "units": "s",
+        "symbol": "H",
+        "description": "Rotor inertia"
+      },
+      {
+        "name": "D",
+        "units": "p.u.",
+        "symbol": "D",
+        "description": "Damping coefficient"
+      },
+      {
+        "name": "Ra",
+        "units": "p.u.",
+        "symbol": "R_\\mathrm{a}",
+        "description": "Winding resistance"
+      },
+      {
+        "name": "Tdop",
+        "units": "s",
+        "symbol": "T'_{d0}",
+        "description": "Open circuit direct axis transient time constant"
+      },
+      {
+        "name": "Tdopp",
+        "units": "s",
+        "symbol": "T''_{d0}",
+        "description": "Open circuit direct axis sub-transient time constant"
+      },
+      {
+        "name": "Tqopp",
+        "units": "s",
+        "symbol": "T''_{q0}",
+        "description": "Open circuit quadrature axis sub-transient time constant"
+      },
+      {
+        "name": "Xd",
+        "units": "p.u.",
+        "symbol": "X_d",
+        "description": "Direct axis synchronous reactance"
+      },
+      {
+        "name": "Xdp",
+        "units": "p.u.",
+        "symbol": "X'_d",
+        "description": "Direct axis transient reactance"
+      },
+      {
+        "name": "Xdpp",
+        "units": "p.u.",
+        "symbol": "X''_d",
+        "description": "Direct axis sub-transient reactance"
+      },
+      {
+        "name": "Xq",
+        "units": "p.u.",
+        "symbol": "X_q",
+        "description": "Quadrature axis synchronous reactance"
+      },
+      {
+        "name": "Xl",
+        "units": "p.u.",
+        "symbol": "X_{\\ell}",
+        "description": "Stator leakage reactance"
+      },
+      {
+        "name": "S10",
+        "units": "p.u.",
+        "symbol": "S_{10}",
+        "description": "Saturation factor at 1.0 pu flux"
+      },
+      {
+        "name": "S12",
+        "units": "p.u.",
+        "symbol": "S_{12}",
+        "description": "Saturation factor at 1.2 pu flux"
+      },
+      {
+        "name": "mva",
+        "units": "MVA",
+        "symbol": "S^\\mathrm{base}",
+        "description": "Machine power base"
+      }
+    ],
+    "buses": [
+      {
+        "name": "bus",
+        "description": "Terminal bus voltage and current-balance residuals"
+      }
+    ],
+    "inputs": [
+      {
+        "name": "pmech",
+        "description": "Mechanical-power input on system base, held constant when unconnected"
+      },
+      {
+        "name": "efd",
+        "description": "Field-voltage input on machine base, held constant when unconnected"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "speed",
+        "description": "Machine speed-deviation output"
+      }
+    ],
+    "monitors": [
+      {
+        "name": "ir",
+        "units": "p.u.",
+        "description": "Terminal current, real component, system base"
+      },
+      {
+        "name": "ii",
+        "units": "p.u.",
+        "description": "Terminal current, imaginary component, system base"
+      },
+      {
+        "name": "p",
+        "units": "p.u.",
+        "description": "Active power, system base"
+      },
+      {
+        "name": "q",
+        "units": "p.u.",
+        "description": "Reactive power, system base"
+      },
+      {
+        "name": "delta",
+        "units": "rad",
+        "description": "Machine internal rotor angle"
+      },
+      {
+        "name": "omega",
+        "units": "p.u.",
+        "description": "Machine speed deviation"
+      },
+      {
+        "name": "speed",
+        "units": "p.u.",
+        "description": "Per-unit machine speed"
+      },
+      {
+        "name": "Eqp",
+        "units": "p.u.",
+        "description": "Quadrature-axis transient flux, machine base"
+      },
+      {
+        "name": "psidp",
+        "units": "p.u.",
+        "description": "Direct-axis transient flux, machine base"
+      },
+      {
+        "name": "psiqpp",
+        "units": "p.u.",
+        "description": "Total q-axis subtransient flux, machine base"
+      },
+      {
+        "name": "psidpp",
+        "units": "p.u.",
+        "description": "Total d-axis subtransient flux, machine base"
+      },
+      {
+        "name": "vd",
+        "units": "p.u.",
+        "description": "Machine internal voltage, d-axis, machine base"
+      },
+      {
+        "name": "vq",
+        "units": "p.u.",
+        "description": "Machine internal voltage, q-axis, machine base"
+      },
+      {
+        "name": "te",
+        "units": "p.u.",
+        "description": "Electrical torque, machine base"
+      },
+      {
+        "name": "id",
+        "units": "p.u.",
+        "description": "Terminal current, d-axis, machine base"
+      },
+      {
+        "name": "iq",
+        "units": "p.u.",
+        "description": "Terminal current, q-axis, machine base"
+      }
+    ],
+    "initial_values": [
+      {
+        "name": "ir",
+        "units": "p.u.",
+        "description": "Initial real terminal current into the bus on system base, defaults to zero"
+      },
+      {
+        "name": "ii",
+        "units": "p.u.",
+        "description": "Initial imaginary terminal current into the bus on system base, defaults to zero"
+      },
+      {
+        "name": "in_service",
+        "units": "binary",
+        "description": "Initial service status, defaults to true"
+      }
+    ]
+  },
+  {
+    "class": "GenClassical",
+    "description": "Second-order classical synchronous machine model",
+    "parameters": [
+      {
+        "name": "H",
+        "units": "s",
+        "symbol": "H",
+        "description": "Rotor inertia"
+      },
+      {
+        "name": "D",
+        "units": "p.u.",
+        "symbol": "D",
+        "description": "Damping coefficient"
+      },
+      {
+        "name": "Ra",
+        "units": "p.u.",
+        "symbol": "R_\\mathrm{a}",
+        "description": "Armature resistance"
+      },
+      {
+        "name": "Xdp",
+        "units": "p.u.",
+        "symbol": "X'_d",
+        "description": "Direct-axis transient reactance"
+      },
+      {
+        "name": "mva",
+        "units": "MVA",
+        "symbol": "S^\\mathrm{base}",
+        "description": "GENCLS component power base"
+      }
+    ],
+    "buses": [
+      {
+        "name": "bus",
+        "description": "Terminal bus voltage"
+      }
+    ],
+    "inputs": [
+      {
+        "name": "pmech",
+        "description": "Mechanical-power input, system base"
+      },
+      {
+        "name": "efd",
+        "description": "Internal transient EMF input on machine base"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "speed",
+        "description": "Speed-deviation output"
+      }
+    ],
+    "monitors": [
+      {
+        "name": "ir",
+        "units": "p.u.",
+        "description": "Terminal current, real component, system base"
+      },
+      {
+        "name": "ii",
+        "units": "p.u.",
+        "description": "Terminal current, imaginary component, system base"
+      },
+      {
+        "name": "p",
+        "units": "p.u.",
+        "description": "Active power, system base"
+      },
+      {
+        "name": "q",
+        "units": "p.u.",
+        "description": "Reactive power, system base"
+      },
+      {
+        "name": "delta",
+        "units": "rad",
+        "description": "Machine internal rotor angle"
+      },
+      {
+        "name": "omega",
+        "units": "p.u.",
+        "description": "Machine speed deviation"
+      },
+      {
+        "name": "speed",
+        "units": "p.u.",
+        "description": "Per-unit machine speed"
+      }
+    ],
+    "initial_values": [
+      {
+        "name": "ir",
+        "units": "p.u.",
+        "description": "Initial real terminal current into the bus on system base, defaults to zero"
+      },
+      {
+        "name": "ii",
+        "units": "p.u.",
+        "description": "Initial imaginary terminal current into the bus on system base, defaults to zero"
+      },
+      {
+        "name": "in_service",
+        "units": "binary",
+        "description": "Initial service status, defaults to true"
+      }
+    ]
+  },
+  {
+    "class": "Reecb",
+    "description": "WECC renewable electrical-control model",
+    "parameters": [
+      {
+        "name": "mva",
+        "units": "MVA",
+        "symbol": "S^\\mathrm{base}",
+        "description": "REECB component power base"
+      },
+      {
+        "name": "PfFlag",
+        "units": "boolean",
+        "symbol": "s_\\mathrm{pf}",
+        "description": "Power-factor control selector"
+      },
+      {
+        "name": "VFlag",
+        "units": "boolean",
+        "symbol": "s_V",
+        "description": "Voltage-reference selector when QFlag is enabled"
+      },
+      {
+        "name": "QFlag",
+        "units": "boolean",
+        "symbol": "s_Q",
+        "description": "Reactive-path selector"
+      },
+      {
+        "name": "Pqflag",
+        "units": "boolean",
+        "symbol": "s_\\mathrm{pq}",
+        "description": "Converter current-priority selector"
+      },
+      {
+        "name": "Trv",
+        "units": "s",
+        "symbol": "T_\\mathrm{rv}",
+        "description": "Voltage-measurement filter time constant"
+      },
+      {
+        "name": "Tp",
+        "units": "s",
+        "symbol": "T_\\mathrm{p}",
+        "description": "Electrical-power measurement filter time constant"
+      },
+      {
+        "name": "Vref0",
+        "units": "p.u.",
+        "symbol": "V^\\mathrm{ref}",
+        "description": "Reactive-current-injection voltage reference"
+      },
+      {
+        "name": "Vdip",
+        "units": "p.u.",
+        "symbol": "V_\\mathrm{dip}",
+        "description": "Low-voltage threshold for the voltage-band gate"
+      },
+      {
+        "name": "Vup",
+        "units": "p.u.",
+        "symbol": "V_\\mathrm{up}",
+        "description": "High-voltage threshold for the voltage-band gate"
+      },
+      {
+        "name": "dbd1",
+        "units": "p.u.",
+        "symbol": "D_1^\\mathrm{db}",
+        "description": "Lower deadband threshold for voltage-error response"
+      },
+      {
+        "name": "dbd2",
+        "units": "p.u.",
+        "symbol": "D_2^\\mathrm{db}",
+        "description": "Upper deadband threshold for voltage-error response"
+      },
+      {
+        "name": "kqv",
+        "units": "p.u.",
+        "symbol": "K_\\mathrm{qv}",
+        "description": "Reactive-current injection gain"
+      },
+      {
+        "name": "Iql1",
+        "units": "p.u.",
+        "symbol": "I_{q,\\mathrm{inj}}^{\\min}",
+        "description": "Minimum reactive-current injection"
+      },
+      {
+        "name": "Iqh1",
+        "units": "p.u.",
+        "symbol": "I_{q,\\mathrm{inj}}^{\\max}",
+        "description": "Maximum reactive-current injection"
+      },
+      {
+        "name": "Qmax",
+        "units": "p.u.",
+        "symbol": "Q^{\\max}",
+        "description": "Maximum reactive-power control output"
+      },
+      {
+        "name": "Qmin",
+        "units": "p.u.",
+        "symbol": "Q^{\\min}",
+        "description": "Minimum reactive-power control output"
+      },
+      {
+        "name": "Kqp",
+        "units": "p.u.",
+        "symbol": "K_\\mathrm{qp}",
+        "description": "Reactive-power controller proportional gain"
+      },
+      {
+        "name": "Kqi",
+        "units": "p.u./s",
+        "symbol": "K_\\mathrm{qi}",
+        "description": "Reactive-power controller integral gain"
+      },
+      {
+        "name": "Vmax",
+        "units": "p.u.",
+        "symbol": "V^{\\max}",
+        "description": "Maximum voltage-control output"
+      },
+      {
+        "name": "Vmin",
+        "units": "p.u.",
+        "symbol": "V^{\\min}",
+        "description": "Minimum voltage-control output"
+      },
+      {
+        "name": "Kvp",
+        "units": "p.u.",
+        "symbol": "K_\\mathrm{vp}",
+        "description": "Voltage controller proportional gain"
+      },
+      {
+        "name": "Kvi",
+        "units": "p.u./s",
+        "symbol": "K_\\mathrm{vi}",
+        "description": "Voltage controller integral gain"
+      },
+      {
+        "name": "Tiq",
+        "units": "s",
+        "symbol": "T_\\mathrm{iq}",
+        "description": "Reactive-current command lag time constant"
+      },
+      {
+        "name": "Tpord",
+        "units": "s",
+        "symbol": "T_\\mathrm{pord}",
+        "description": "Active-power order filter time constant"
+      },
+      {
+        "name": "dPmax",
+        "units": "p.u./s",
+        "symbol": "R_P^{\\max}",
+        "description": "Positive active-power order ramp-rate limit"
+      },
+      {
+        "name": "dPmin",
+        "units": "p.u./s",
+        "symbol": "R_P^{\\min}",
+        "description": "Negative active-power order ramp-rate limit"
+      },
+      {
+        "name": "Pmax",
+        "units": "p.u.",
+        "symbol": "P^{\\max}",
+        "description": "Maximum active-power order"
+      },
+      {
+        "name": "Pmin",
+        "units": "p.u.",
+        "symbol": "P^{\\min}",
+        "description": "Minimum active-power order"
+      },
+      {
+        "name": "Imax",
+        "units": "p.u.",
+        "symbol": "I^{\\max}",
+        "description": "Maximum converter current"
+      }
+    ],
+    "buses": [
+      {
+        "name": "bus",
+        "description": "Terminal-bus voltage"
+      }
+    ],
+    "inputs": [
+      {
+        "name": "pe",
+        "description": "Active-power feedback, system base"
+      },
+      {
+        "name": "qgen",
+        "description": "Reactive-power feedback, system base"
+      },
+      {
+        "name": "qext",
+        "description": "System-base reactive-power reference or terminal-voltage reference in direct-voltage mode"
+      },
+      {
+        "name": "pfaref",
+        "description": "Power-factor angle reference"
+      },
+      {
+        "name": "pref",
+        "description": "Active-power reference, system base"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "iqcmd",
+        "description": "Reactive-current command, system base"
+      },
+      {
+        "name": "ipcmd",
+        "description": "Active-current command, system base"
+      }
+    ],
+    "monitors": [
+      {
+        "name": "iqcmd",
+        "units": "p.u.",
+        "description": "Reactive-current command output, system base"
+      },
+      {
+        "name": "ipcmd",
+        "units": "p.u.",
+        "description": "Active-current command output, system base"
+      },
+      {
+        "name": "vmeas",
+        "units": "p.u.",
+        "description": "Filtered terminal voltage"
+      },
+      {
+        "name": "pmeas",
+        "units": "p.u.",
+        "description": "Filtered electrical power, component base"
+      }
+    ],
+    "initial_values": []
+  },
+  {
+    "class": "Tgov1",
+    "description": "Steam turbine-governor model",
+    "parameters": [
+      {
+        "name": "Trate",
+        "units": "MVA",
+        "symbol": "T_{\\mathrm{rate}}",
+        "description": "Governor component power base"
+      },
+      {
+        "name": "R",
+        "units": "p.u.",
+        "symbol": "R",
+        "description": "Permanent droop"
+      },
+      {
+        "name": "T1",
+        "units": "s",
+        "symbol": "T_1",
+        "description": "Steam-bowl time constant"
+      },
+      {
+        "name": "T2",
+        "units": "s",
+        "symbol": "T_2",
+        "description": "Turbine numerator time constant"
+      },
+      {
+        "name": "T3",
+        "units": "s",
+        "symbol": "T_3",
+        "description": "Reheater time constant"
+      },
+      {
+        "name": "Pvmax",
+        "units": "p.u.",
+        "symbol": "P_\\mathrm{v}^{\\max}",
+        "description": "Maximum valve position"
+      },
+      {
+        "name": "Pvmin",
+        "units": "p.u.",
+        "symbol": "P_\\mathrm{v}^{\\min}",
+        "description": "Minimum valve position"
+      },
+      {
+        "name": "Dt",
+        "units": "p.u.",
+        "symbol": "D_\\mathrm{t}",
+        "description": "Turbine damping coefficient"
+      }
+    ],
+    "buses": [],
+    "inputs": [
+      {
+        "name": "speed",
+        "description": "Optional machine speed deviation, defaults to zero"
+      },
+      {
+        "name": "pref",
+        "description": "Optional governor reference on component base"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "pmech",
+        "description": "Mechanical-power signal seeded by the machine, system base"
+      }
+    ],
+    "monitors": [],
+    "initial_values": []
+  },
+  {
+    "class": "GastPti",
+    "description": "Gas turbine-governor model with exhaust-temperature limiting",
+    "parameters": [
+      {
+        "name": "R",
+        "units": "p.u.",
+        "symbol": "R",
+        "description": "Permanent speed droop"
+      },
+      {
+        "name": "T1",
+        "units": "s",
+        "symbol": "T_1",
+        "description": "Fuel-valve time constant"
+      },
+      {
+        "name": "T2",
+        "units": "s",
+        "symbol": "T_2",
+        "description": "Fuel-flow time constant"
+      },
+      {
+        "name": "T3",
+        "units": "s",
+        "symbol": "T_3",
+        "description": "Exhaust-temperature time constant"
+      },
+      {
+        "name": "At",
+        "units": "p.u.",
+        "symbol": "A_T",
+        "description": "Ambient-temperature load limit"
+      },
+      {
+        "name": "Kt",
+        "units": "p.u.",
+        "symbol": "K_T",
+        "description": "Exhaust-temperature feedback gain"
+      },
+      {
+        "name": "Vmax",
+        "units": "p.u.",
+        "symbol": "V^{\\max}",
+        "description": "Upper valve response limit"
+      },
+      {
+        "name": "Vmin",
+        "units": "p.u.",
+        "symbol": "V^{\\min}",
+        "description": "Lower valve response limit"
+      },
+      {
+        "name": "Dturb",
+        "units": "p.u.",
+        "symbol": "D^\\mathrm{turb}",
+        "description": "Turbine damping coefficient"
+      },
+      {
+        "name": "Trate",
+        "units": "MW",
+        "symbol": "T^\\mathrm{rate}",
+        "description": "Turbine rating"
+      }
+    ],
+    "buses": [],
+    "inputs": [
+      {
+        "name": "speed",
+        "description": "Optional machine speed deviation, defaults to zero"
+      },
+      {
+        "name": "pref",
+        "description": "Optional load reference on system base, held at its initialized value when unconnected"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "pmech",
+        "description": "Required mechanical power output, system base"
+      }
+    ],
+    "monitors": [
+      {
+        "name": "pmech",
+        "units": "p.u.",
+        "description": "Mechanical-power output, system base"
+      },
+      {
+        "name": "xvalve",
+        "units": "p.u.",
+        "description": "Fuel-valve state, component base"
+      },
+      {
+        "name": "xflow",
+        "units": "p.u.",
+        "description": "Fuel-flow state, component base"
+      },
+      {
+        "name": "xtemp",
+        "units": "p.u.",
+        "description": "Exhaust-temperature feedback state, component base"
+      },
+      {
+        "name": "vload",
+        "units": "p.u.",
+        "description": "Speed/load fuel demand, component base"
+      },
+      {
+        "name": "vtemp",
+        "units": "p.u.",
+        "description": "Temperature-limit fuel demand, component base"
+      }
+    ],
+    "initial_values": []
+  },
+  {
+    "class": "Hygov",
+    "description": "Hydro turbine-governor model with temporary droop and a single penstock",
+    "parameters": [
+      {
+        "name": "Trate",
+        "units": "MW",
+        "symbol": "T^\\mathrm{rate}",
+        "description": "Turbine-rating power base"
+      },
+      {
+        "name": "Rperm",
+        "units": "p.u.",
+        "symbol": "R_{\\mathrm{perm}}",
+        "description": "Permanent droop"
+      },
+      {
+        "name": "Rtemp",
+        "units": "p.u.",
+        "symbol": "R_{\\mathrm{temp}}",
+        "description": "Temporary droop"
+      },
+      {
+        "name": "Tr",
+        "units": "s",
+        "symbol": "T_\\mathrm{r}",
+        "description": "Temporary-droop reset time constant"
+      },
+      {
+        "name": "Tf",
+        "units": "s",
+        "symbol": "T_\\mathrm{f}",
+        "description": "Governor error filter time constant"
+      },
+      {
+        "name": "Tg",
+        "units": "s",
+        "symbol": "T_\\mathrm{g}",
+        "description": "Gate servo time constant"
+      },
+      {
+        "name": "Velm",
+        "units": "p.u./s",
+        "symbol": "V_{\\mathrm{elm}}",
+        "description": "Maximum desired-gate velocity magnitude"
+      },
+      {
+        "name": "Gmax",
+        "units": "p.u.",
+        "symbol": "G^{\\max}",
+        "description": "Configured upper gate response limit"
+      },
+      {
+        "name": "Gmin",
+        "units": "p.u.",
+        "symbol": "G^{\\min}",
+        "description": "Configured lower gate response limit"
+      },
+      {
+        "name": "Tw",
+        "units": "s",
+        "symbol": "T_\\mathrm{w}",
+        "description": "Water inertia time constant"
+      },
+      {
+        "name": "At",
+        "units": "p.u.",
+        "symbol": "A_\\mathrm{t}",
+        "description": "Turbine gain"
+      },
+      {
+        "name": "Dturb",
+        "units": "p.u.",
+        "symbol": "D_{\\mathrm{turb}}",
+        "description": "Turbine damping coefficient"
+      },
+      {
+        "name": "Qnl",
+        "units": "p.u.",
+        "symbol": "q_{\\mathrm{NL}}",
+        "description": "No-load flow at nominal head"
+      },
+      {
+        "name": "Tn",
+        "units": "s",
+        "symbol": "T_\\mathrm{n}",
+        "description": "Speed lead-lag numerator time constant"
+      },
+      {
+        "name": "Tnp",
+        "units": "s",
+        "symbol": "T_{\\mathrm{np}}",
+        "description": "Speed lead-lag denominator time constant"
+      },
+      {
+        "name": "db1",
+        "units": "p.u.",
+        "symbol": "D_{\\omega}",
+        "description": "Type 1 speed deadband threshold"
+      },
+      {
+        "name": "db2",
+        "units": "p.u.",
+        "symbol": "D_2",
+        "description": "Unsupported mechanical backlash deadband"
+      },
+      {
+        "name": "Hdam",
+        "units": "p.u.",
+        "symbol": "H_{\\mathrm{dam}}",
+        "description": "Configured dam head"
+      },
+      {
+        "name": "Gv0",
+        "units": "p.u.",
+        "symbol": "G_V^{(0)}",
+        "description": "Gate point 0 of the gate-power curve"
+      },
+      {
+        "name": "Gv1",
+        "units": "p.u.",
+        "symbol": "G_V^{(1)}",
+        "description": "Gate point 1 of the gate-power curve"
+      },
+      {
+        "name": "Gv2",
+        "units": "p.u.",
+        "symbol": "G_V^{(2)}",
+        "description": "Gate point 2 of the gate-power curve"
+      },
+      {
+        "name": "Gv3",
+        "units": "p.u.",
+        "symbol": "G_V^{(3)}",
+        "description": "Gate point 3 of the gate-power curve"
+      },
+      {
+        "name": "Gv4",
+        "units": "p.u.",
+        "symbol": "G_V^{(4)}",
+        "description": "Gate point 4 of the gate-power curve"
+      },
+      {
+        "name": "Gv5",
+        "units": "p.u.",
+        "symbol": "G_V^{(5)}",
+        "description": "Gate point 5 of the gate-power curve"
+      },
+      {
+        "name": "Pgv0",
+        "units": "p.u.",
+        "symbol": "P_{\\mathrm{GV}}^{(0)}",
+        "description": "Power point 0 of the gate-power curve"
+      },
+      {
+        "name": "Pgv1",
+        "units": "p.u.",
+        "symbol": "P_{\\mathrm{GV}}^{(1)}",
+        "description": "Power point 1 of the gate-power curve"
+      },
+      {
+        "name": "Pgv2",
+        "units": "p.u.",
+        "symbol": "P_{\\mathrm{GV}}^{(2)}",
+        "description": "Power point 2 of the gate-power curve"
+      },
+      {
+        "name": "Pgv3",
+        "units": "p.u.",
+        "symbol": "P_{\\mathrm{GV}}^{(3)}",
+        "description": "Power point 3 of the gate-power curve"
+      },
+      {
+        "name": "Pgv4",
+        "units": "p.u.",
+        "symbol": "P_{\\mathrm{GV}}^{(4)}",
+        "description": "Power point 4 of the gate-power curve"
+      },
+      {
+        "name": "Pgv5",
+        "units": "p.u.",
+        "symbol": "P_{\\mathrm{GV}}^{(5)}",
+        "description": "Power point 5 of the gate-power curve"
+      }
+    ],
+    "buses": [],
+    "inputs": [
+      {
+        "name": "speed",
+        "description": "Machine speed deviation"
+      },
+      {
+        "name": "pref",
+        "description": "Active-power/load reference on system base"
+      },
+      {
+        "name": "paux",
+        "description": "Auxiliary power input on system base"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "pmech",
+        "description": "Mechanical power output, system base"
+      }
+    ],
+    "monitors": [
+      {
+        "name": "pmech",
+        "units": "p.u.",
+        "description": "Mechanical-power output, system base"
+      },
+      {
+        "name": "filter",
+        "units": "p.u.",
+        "description": "Governor error filter output, component base"
+      },
+      {
+        "name": "desiredgate",
+        "units": "p.u.",
+        "description": "Desired-gate position, component base"
+      },
+      {
+        "name": "gate",
+        "units": "p.u.",
+        "description": "Gate position, component base"
+      },
+      {
+        "name": "flow",
+        "units": "p.u.",
+        "description": "Turbine flow, component base"
+      },
+      {
+        "name": "head",
+        "units": "p.u.",
+        "description": "Turbine head, component base"
+      }
+    ],
+    "initial_values": []
+  },
+  {
+    "class": "Ieeest",
+    "description": "IEEE power system stabilizer with a notch filter, lead-lag compensation, and washout",
+    "parameters": [
+      {
+        "name": "A1",
+        "units": "s",
+        "symbol": "A_1",
+        "description": "Notch denominator coefficient"
+      },
+      {
+        "name": "A2",
+        "units": "s²",
+        "symbol": "A_2",
+        "description": "Notch denominator coefficient"
+      },
+      {
+        "name": "A3",
+        "units": "s",
+        "symbol": "A_3",
+        "description": "Notch denominator coefficient"
+      },
+      {
+        "name": "A4",
+        "units": "s²",
+        "symbol": "A_4",
+        "description": "Notch denominator coefficient"
+      },
+      {
+        "name": "A5",
+        "units": "s",
+        "symbol": "A_5",
+        "description": "Notch numerator coefficient"
+      },
+      {
+        "name": "A6",
+        "units": "s²",
+        "symbol": "A_6",
+        "description": "Notch numerator coefficient"
+      },
+      {
+        "name": "T1",
+        "units": "s",
+        "symbol": "T_1",
+        "description": "Lead-lag 1 numerator time constant"
+      },
+      {
+        "name": "T2",
+        "units": "s",
+        "symbol": "T_2",
+        "description": "Lead-lag 1 denominator time constant"
+      },
+      {
+        "name": "T3",
+        "units": "s",
+        "symbol": "T_3",
+        "description": "Lead-lag 2 numerator time constant"
+      },
+      {
+        "name": "T4",
+        "units": "s",
+        "symbol": "T_4",
+        "description": "Lead-lag 2 denominator time constant"
+      },
+      {
+        "name": "T5",
+        "units": "s",
+        "symbol": "T_5",
+        "description": "Washout numerator time constant"
+      },
+      {
+        "name": "T6",
+        "units": "s",
+        "symbol": "T_6",
+        "description": "Washout denominator time constant"
+      },
+      {
+        "name": "Ks",
+        "units": "p.u.",
+        "symbol": "K_\\mathrm{s}",
+        "description": "Stabilizer gain"
+      },
+      {
+        "name": "Lsmin",
+        "units": "p.u.",
+        "symbol": "L_\\mathrm{s}^{\\min}",
+        "description": "Minimum stabilizer output limit"
+      },
+      {
+        "name": "Lsmax",
+        "units": "p.u.",
+        "symbol": "L_\\mathrm{s}^{\\max}",
+        "description": "Maximum stabilizer output limit"
+      },
+      {
+        "name": "Vcl",
+        "units": "p.u.",
+        "symbol": "V_{\\mathrm{cl}}",
+        "description": "Unsupported lower input-cutout threshold"
+      },
+      {
+        "name": "Vcu",
+        "units": "p.u.",
+        "symbol": "V_{\\mathrm{cu}}",
+        "description": "Unsupported upper input-cutout threshold"
+      },
+      {
+        "name": "Tdelay",
+        "units": "s",
+        "symbol": "T_{\\mathrm{delay}}",
+        "description": "Unsupported input delay"
+      }
+    ],
+    "buses": [],
+    "inputs": [
+      {
+        "name": "input",
+        "description": "Required stabilizer input signal"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "output",
+        "description": "Limited stabilizer output signal"
+      }
+    ],
+    "monitors": [
+      {
+        "name": "vss",
+        "units": "p.u.",
+        "description": "Limited stabilizer signal"
+      }
+    ],
+    "initial_values": []
+  },
+  {
+    "class": "Ieeet1",
+    "description": "IEEE Type 1 excitation-system model",
+    "parameters": [
+      {
+        "name": "Tr",
+        "units": "s",
+        "symbol": "T_R",
+        "description": "Time constant for voltage sensing"
+      },
+      {
+        "name": "Ka",
+        "units": "p.u.",
+        "symbol": "K_A",
+        "description": "Coefficient for voltage regulation"
+      },
+      {
+        "name": "Ta",
+        "units": "s",
+        "symbol": "T_A",
+        "description": "Time constant for voltage regulation"
+      },
+      {
+        "name": "Ke",
+        "units": "p.u.",
+        "symbol": "K_E",
+        "description": "Exciter field resistance line slope margin, 0 requests automatic calculation"
+      },
+      {
+        "name": "Te",
+        "units": "s",
+        "symbol": "T_E",
+        "description": "Time constant for excitation system"
+      },
+      {
+        "name": "Kf",
+        "units": "p.u.",
+        "symbol": "K_F",
+        "description": "Coefficient for feedback"
+      },
+      {
+        "name": "Tf",
+        "units": "s",
+        "symbol": "T_F",
+        "description": "Time constant for feedback"
+      },
+      {
+        "name": "Vrmin",
+        "units": "p.u.",
+        "symbol": "V_R^{\\min}",
+        "description": "Lower limit to voltage regulation"
+      },
+      {
+        "name": "Vrmax",
+        "units": "p.u.",
+        "symbol": "V_R^{\\max}",
+        "description": "Upper limit to voltage regulation"
+      },
+      {
+        "name": "E1",
+        "units": "p.u.",
+        "symbol": "E_1",
+        "description": "Saturation parameter"
+      },
+      {
+        "name": "E2",
+        "units": "p.u.",
+        "symbol": "E_2",
+        "description": "Saturation parameter"
+      },
+      {
+        "name": "Se1",
+        "units": "p.u.",
+        "symbol": "S_1",
+        "description": "Saturation parameter"
+      },
+      {
+        "name": "Se2",
+        "units": "p.u.",
+        "symbol": "S_2",
+        "description": "Saturation parameter"
+      },
+      {
+        "name": "Ispdlim",
+        "units": "binary",
+        "symbol": "I_{\\mathrm{spdlim}}",
+        "description": "Speed limit flag indicator"
+      }
+    ],
+    "buses": [
+      {
+        "name": "bus",
+        "description": "Terminal bus voltage"
+      }
+    ],
+    "inputs": [
+      {
+        "name": "speed",
+        "description": "Machine speed deviation"
+      },
+      {
+        "name": "vref",
+        "description": "Voltage-control reference"
+      },
+      {
+        "name": "vs",
+        "description": "Stabilizer input signal"
+      },
+      {
+        "name": "vuel",
+        "description": "Under-excitation limiter input"
+      },
+      {
+        "name": "voel",
+        "description": "Over-excitation limiter input"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "efd",
+        "description": "Field-voltage output seeded by the machine"
+      }
+    ],
+    "monitors": [
+      {
+        "name": "efd",
+        "units": "p.u.",
+        "description": "Field winding voltage"
+      },
+      {
+        "name": "ksat",
+        "units": "p.u.",
+        "description": "Scaled-quadratic saturation contribution"
+      }
+    ],
+    "initial_values": []
+  },
+  {
+    "class": "Esdc1a",
+    "description": "IEEE DC1A excitation-system model",
+    "parameters": [
+      {
+        "name": "Tr",
+        "units": "s",
+        "symbol": "T_R",
+        "description": "Voltage transducer time constant"
+      },
+      {
+        "name": "Ka",
+        "units": "p.u.",
+        "symbol": "K_A",
+        "description": "Voltage-regulator gain"
+      },
+      {
+        "name": "Ta",
+        "units": "s",
+        "symbol": "T_A",
+        "description": "Voltage-regulator time constant"
+      },
+      {
+        "name": "Tb",
+        "units": "s",
+        "symbol": "T_B",
+        "description": "Input lead-lag denominator time constant"
+      },
+      {
+        "name": "Tc",
+        "units": "s",
+        "symbol": "T_C",
+        "description": "Input lead-lag numerator time constant"
+      },
+      {
+        "name": "Vrmax",
+        "units": "p.u.",
+        "symbol": "V_R^{\\max}",
+        "description": "Maximum voltage-regulator output"
+      },
+      {
+        "name": "Vrmin",
+        "units": "p.u.",
+        "symbol": "V_R^{\\min}",
+        "description": "Minimum voltage-regulator output"
+      },
+      {
+        "name": "Ke",
+        "units": "p.u.",
+        "symbol": "K_E",
+        "description": "Exciter field resistance line slope margin, 0 requests automatic calculation"
+      },
+      {
+        "name": "Te",
+        "units": "s",
+        "symbol": "T_E",
+        "description": "Exciter time constant"
+      },
+      {
+        "name": "Kf",
+        "units": "p.u.",
+        "symbol": "K_F",
+        "description": "Stabilizing feedback gain"
+      },
+      {
+        "name": "Tf1",
+        "units": "s",
+        "symbol": "T_{F1}",
+        "description": "Stabilizing feedback time constant"
+      },
+      {
+        "name": "Spdmlt",
+        "units": "boolean",
+        "symbol": "s_{\\mathrm{spd}}",
+        "description": "Field-voltage speed-multiplier flag"
+      },
+      {
+        "name": "E1",
+        "units": "p.u.",
+        "symbol": "E_1",
+        "description": "First saturation voltage point"
+      },
+      {
+        "name": "Se1",
+        "units": "p.u.",
+        "symbol": "S_E(E_1)",
+        "description": "Saturation coefficient at E1"
+      },
+      {
+        "name": "E2",
+        "units": "p.u.",
+        "symbol": "E_2",
+        "description": "Second saturation voltage point"
+      },
+      {
+        "name": "Se2",
+        "units": "p.u.",
+        "symbol": "S_E(E_2)",
+        "description": "Saturation coefficient at E2"
+      },
+      {
+        "name": "UEL",
+        "units": "integer",
+        "symbol": "I_{\\mathrm{uel}}",
+        "description": "Under-excitation limiter input-routing selector"
+      },
+      {
+        "name": "exclim",
+        "units": "boolean",
+        "symbol": "s_{\\mathrm{lim}}",
+        "description": "Exciter field-voltage-state lower-limit flag"
+      }
+    ],
+    "buses": [
+      {
+        "name": "bus",
+        "description": "Terminal bus voltage"
+      }
+    ],
+    "inputs": [
+      {
+        "name": "speed",
+        "description": "Machine speed deviation"
+      },
+      {
+        "name": "vref",
+        "description": "Voltage-control reference"
+      },
+      {
+        "name": "vs",
+        "description": "Stabilizer input signal"
+      },
+      {
+        "name": "vuel",
+        "description": "Under-excitation limiter input"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "efd",
+        "description": "Field-voltage output"
+      }
+    ],
+    "monitors": [
+      {
+        "name": "efd",
+        "units": "p.u.",
+        "description": "Field-voltage output"
+      },
+      {
+        "name": "vc",
+        "units": "p.u.",
+        "description": "Filtered terminal-voltage magnitude"
+      },
+      {
+        "name": "vr",
+        "units": "p.u.",
+        "description": "Voltage-regulator output"
+      },
+      {
+        "name": "vf",
+        "units": "p.u.",
+        "description": "Stabilizing feedback state"
+      },
+      {
+        "name": "se",
+        "units": "p.u.",
+        "description": "Scaled-quadratic saturation contribution"
+      },
+      {
+        "name": "vfe",
+        "units": "p.u.",
+        "description": "Exciter feedback drive"
+      }
+    ],
+    "initial_values": []
+  },
+  {
+    "class": "SexsPti",
+    "description": "Simplified excitation-system model",
+    "parameters": [
+      {
+        "name": "Ta",
+        "units": "s",
+        "symbol": "T_A",
+        "description": "Numerator time constant of lead-lag block"
+      },
+      {
+        "name": "Tb",
+        "units": "s",
+        "symbol": "T_B",
+        "description": "Denominator time constant of lead-lag block"
+      },
+      {
+        "name": "Te",
+        "units": "s",
+        "symbol": "T_E",
+        "description": "Exciter field time constant"
+      },
+      {
+        "name": "K",
+        "units": "p.u.",
+        "symbol": "K",
+        "description": "Voltage regulator gain"
+      },
+      {
+        "name": "Efdmax",
+        "units": "p.u.",
+        "symbol": "E_{\\mathrm{fd}}^{\\max}",
+        "description": "Maximum excitation output"
+      },
+      {
+        "name": "Efdmin",
+        "units": "p.u.",
+        "symbol": "E_{\\mathrm{fd}}^{\\min}",
+        "description": "Minimum excitation output"
+      }
+    ],
+    "buses": [
+      {
+        "name": "bus",
+        "description": "Terminal bus voltage"
+      }
+    ],
+    "inputs": [
+      {
+        "name": "vref",
+        "description": "Voltage-control reference"
+      },
+      {
+        "name": "vs",
+        "description": "Stabilizer input signal"
+      },
+      {
+        "name": "vuel",
+        "description": "Under-excitation limiter input"
+      },
+      {
+        "name": "voel",
+        "description": "Over-excitation limiter input"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "efd",
+        "description": "Required field-voltage output seeded by the machine"
+      }
+    ],
+    "monitors": [
+      {
+        "name": "efd",
+        "units": "p.u.",
+        "description": "Field-voltage output"
+      }
+    ],
+    "initial_values": []
+  },
+  {
+    "class": "Repca",
+    "description": "WECC renewable energy plant controller",
+    "parameters": [
+      {
+        "name": "mva",
+        "units": "MVA",
+        "symbol": "S^\\mathrm{base}",
+        "description": "REPCA component power base"
+      },
+      {
+        "name": "VcompFlag",
+        "units": "boolean",
+        "symbol": "s_\\mathrm{comp}",
+        "description": "Voltage-compensation selector"
+      },
+      {
+        "name": "RefFlag",
+        "units": "boolean",
+        "symbol": "s_\\mathrm{ref}",
+        "description": "Reactive-loop reference selector"
+      },
+      {
+        "name": "Freqflag",
+        "units": "boolean",
+        "symbol": "s_\\mathrm{freq}",
+        "description": "Active-power output selector"
+      },
+      {
+        "name": "Tfltr",
+        "units": "s",
+        "symbol": "T_\\mathrm{fltr}",
+        "description": "Voltage and reactive-power filter time constant"
+      },
+      {
+        "name": "Vfrz",
+        "units": "p.u.",
+        "symbol": "V^\\mathrm{frz}",
+        "description": "Reactive-power PI freeze-voltage threshold"
+      },
+      {
+        "name": "Rc",
+        "units": "p.u.",
+        "symbol": "R_c",
+        "description": "Line-drop compensation resistance"
+      },
+      {
+        "name": "Xc",
+        "units": "p.u.",
+        "symbol": "X_c",
+        "description": "Line-drop compensation reactance"
+      },
+      {
+        "name": "Kc",
+        "units": "p.u.",
+        "symbol": "K_c",
+        "description": "Reactive-current compensation gain"
+      },
+      {
+        "name": "dbdlow",
+        "units": "p.u.",
+        "symbol": "D_\\mathrm{bd1}",
+        "description": "Lower reactive-loop deadband threshold"
+      },
+      {
+        "name": "dbdupper",
+        "units": "p.u.",
+        "symbol": "D_\\mathrm{bd2}",
+        "description": "Upper reactive-loop deadband threshold"
+      },
+      {
+        "name": "emax",
+        "units": "p.u.",
+        "symbol": "e^{\\max}",
+        "description": "Upper limit on the signed reactive-loop error"
+      },
+      {
+        "name": "emin",
+        "units": "p.u.",
+        "symbol": "e^{\\min}",
+        "description": "Lower limit on the signed reactive-loop error"
+      },
+      {
+        "name": "Kp",
+        "units": "p.u.",
+        "symbol": "K_\\mathrm{p}",
+        "description": "Reactive-power controller proportional gain"
+      },
+      {
+        "name": "Ki",
+        "units": "p.u./s",
+        "symbol": "K_\\mathrm{i}",
+        "description": "Reactive-power controller integral gain"
+      },
+      {
+        "name": "Qmax",
+        "units": "p.u.",
+        "symbol": "Q^{\\max}",
+        "description": "Maximum reactive-power command"
+      },
+      {
+        "name": "Qmin",
+        "units": "p.u.",
+        "symbol": "Q^{\\min}",
+        "description": "Minimum reactive-power command"
+      },
+      {
+        "name": "Tft",
+        "units": "s",
+        "symbol": "T_\\mathrm{ft}",
+        "description": "Reactive-command lead time constant"
+      },
+      {
+        "name": "Tfv",
+        "units": "s",
+        "symbol": "T_\\mathrm{fv}",
+        "description": "Reactive-command lag time constant"
+      },
+      {
+        "name": "Tp",
+        "units": "s",
+        "symbol": "T_\\mathrm{p}",
+        "description": "Active-power measurement filter time constant"
+      },
+      {
+        "name": "fdbd1",
+        "units": "p.u.",
+        "symbol": "D_\\mathrm{bd1}^{f}",
+        "description": "Lower frequency-error deadband threshold"
+      },
+      {
+        "name": "fdbd2",
+        "units": "p.u.",
+        "symbol": "D_\\mathrm{bd2}^{f}",
+        "description": "Upper frequency-error deadband threshold"
+      },
+      {
+        "name": "Ddn",
+        "units": "p.u./p.u.",
+        "symbol": "D_\\mathrm{dn}",
+        "description": "Down-regulation (overfrequency) gain"
+      },
+      {
+        "name": "Dup",
+        "units": "p.u./p.u.",
+        "symbol": "D_\\mathrm{up}",
+        "description": "Up-regulation (underfrequency) gain"
+      },
+      {
+        "name": "femax",
+        "units": "p.u.",
+        "symbol": "e_P^{\\max}",
+        "description": "Upper limit on the signed active-power error"
+      },
+      {
+        "name": "femin",
+        "units": "p.u.",
+        "symbol": "e_P^{\\min}",
+        "description": "Lower limit on the signed active-power error"
+      },
+      {
+        "name": "Kpg",
+        "units": "p.u.",
+        "symbol": "K_\\mathrm{pg}",
+        "description": "Active-power controller proportional gain"
+      },
+      {
+        "name": "Kig",
+        "units": "p.u./s",
+        "symbol": "K_\\mathrm{ig}",
+        "description": "Active-power controller integral gain"
+      },
+      {
+        "name": "Pmax",
+        "units": "p.u.",
+        "symbol": "P^{\\max}",
+        "description": "Maximum active-power command"
+      },
+      {
+        "name": "Pmin",
+        "units": "p.u.",
+        "symbol": "P^{\\min}",
+        "description": "Minimum active-power command"
+      },
+      {
+        "name": "Tlag",
+        "units": "s",
+        "symbol": "T_\\mathrm{lag}",
+        "description": "Active-power command lag time constant"
+      }
+    ],
+    "buses": [
+      {
+        "name": "bus",
+        "description": "Regulated-bus voltage"
+      }
+    ],
+    "inputs": [
+      {
+        "name": "ir",
+        "description": "Branch-current real component on system base"
+      },
+      {
+        "name": "ii",
+        "description": "Branch-current imaginary component on system base"
+      },
+      {
+        "name": "p",
+        "description": "Branch active power on system base"
+      },
+      {
+        "name": "q",
+        "description": "Branch reactive power on system base"
+      },
+      {
+        "name": "freq",
+        "description": "Optional absolute frequency, defaults to 1.0 p.u."
+      },
+      {
+        "name": "vref",
+        "description": "Voltage-control reference"
+      },
+      {
+        "name": "pref",
+        "description": "Plant active-power reference on system base"
+      },
+      {
+        "name": "qref",
+        "description": "Reactive-power reference on system base"
+      },
+      {
+        "name": "freqref",
+        "description": "Absolute per-unit frequency reference"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "qext",
+        "description": "Reactive-power command on system base"
+      },
+      {
+        "name": "pext",
+        "description": "Active-power command on system base"
+      }
+    ],
+    "monitors": [
+      {
+        "name": "qext",
+        "units": "p.u.",
+        "description": "Reactive-power command output, system base"
+      },
+      {
+        "name": "pext",
+        "units": "p.u.",
+        "description": "Active-power command output, system base"
+      },
+      {
+        "name": "vmeas",
+        "units": "p.u.",
+        "description": "Filtered regulated voltage"
+      },
+      {
+        "name": "qmeas",
+        "units": "p.u.",
+        "description": "Filtered reactive-power signal, component base"
+      },
+      {
+        "name": "pmeas",
+        "units": "p.u.",
+        "description": "Filtered active-power signal, component base"
+      }
+    ],
+    "initial_values": []
+  },
+  {
+    "class": "ConstantSignalSource",
+    "description": "Constant real and imaginary signal source",
+    "parameters": [
+      {
+        "name": "Sr",
+        "units": "unspecified",
+        "symbol": "S_r",
+        "description": "Constant real output value"
+      },
+      {
+        "name": "Si",
+        "units": "unspecified",
+        "symbol": "S_i",
+        "description": "Constant imaginary output value"
+      }
+    ],
+    "buses": [],
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "sr",
+        "description": "Constant real component"
+      },
+      {
+        "name": "si",
+        "description": "Constant imaginary component"
+      }
+    ],
+    "monitors": [],
+    "initial_values": []
+  },
+  {
+    "class": "FunctionSignalSource",
+    "description": "Time-dependent real and imaginary signal source",
+    "parameters": [
+      {
+        "name": "Fr",
+        "units": "",
+        "symbol": "",
+        "description": "Time function for the real output (sin or cos)"
+      },
+      {
+        "name": "Fi",
+        "units": "",
+        "symbol": "",
+        "description": "Time function for the imaginary output (sin or cos)"
+      }
+    ],
+    "buses": [],
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "sr",
+        "description": "Real function output"
+      },
+      {
+        "name": "si",
+        "description": "Imaginary function output"
+      }
+    ],
+    "monitors": [],
+    "initial_values": []
+  }
+]

@@ -1,4 +1,3 @@
-import { terminateRuntime } from '../gridkit/index.js'
 import { browser } from '../platform/host.js'
 import { join } from '../platform/path.js'
 import { Worker } from '../platform/thread.js'
@@ -8,8 +7,9 @@ import type {
   WorkerApi,
   WorkerEvent,
   WorkerOptions,
-} from '../shared/messages.js'
-import { type Api, Caller } from '../shared/rpc.js'
+} from '../protocol/messages.js'
+import { type Api, Caller } from '../protocol/rpc.js'
+import { terminateRuntime } from '../solver/index.js'
 
 /** An event emitter shaped like VS Code's. A throwing listener does not stop the others; its
  *  error goes to `failed`. */

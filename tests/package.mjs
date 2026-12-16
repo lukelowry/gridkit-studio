@@ -85,6 +85,11 @@ try {
   assert.equal(packaged.version, manifest.version)
   assert.equal(packaged.engines.vscode, manifest.engines.vscode)
   await verify(target)
+  for (const icon of ['mapping', 'scale'])
+    for (const theme of ['light', 'dark'])
+      assert.ok(
+        (await readFile(join(target, 'assets', 'icons', icon + '-' + theme + '.svg'))).length,
+      )
   assert.deepEqual(
     (await readdir(join(target, 'dist'))).filter((name) => /\.(cjs|mjs)$/.test(name)).sort(),
     ['extension.cjs', 'solver.mjs', 'worker.mjs'],
@@ -97,8 +102,10 @@ try {
     'solver/DynamicSimulation.mjs',
     'solver/DynamicSimulation.wasm',
     'solver/build.json',
+    'solver/component-manifest.json',
+    'licenses/zod.md',
     'webview/latkit.wasm',
-    'webview/latkit-jobs.wasm',
+    'webview/latkit_jobs_bg.wasm',
     'webview/download.js',
     'webview/latkit-worker.js',
     'licenses/latkit-NOTICES.md',

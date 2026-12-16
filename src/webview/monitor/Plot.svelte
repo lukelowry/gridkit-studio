@@ -1,21 +1,20 @@
 <script lang="ts">
   import type { Gpu, Id, Tiles, View } from 'latkit'
 
-  import type { ExactSample, TimeRange } from '../../shared/data.js'
-  import { fieldDefinition, fieldKey, sameField } from '../../shared/document.js'
-  import { formatNumber } from '../../shared/format.js'
-  import type { Monitor, ViewState } from '../../shared/messages.js'
-  import { monitorName } from '../../shared/monitors.js'
-  import { reader } from '../../shared/settings.js'
-  import { clamp } from '../../shared/transport.js'
+  import type { ExactSample, TimeRange } from '../../protocol/data.js'
+  import { fieldDefinition, fieldKey, sameField } from '../../protocol/document.js'
+  import { formatNumber } from '../../protocol/format.js'
+  import type { Monitor, ViewState } from '../../protocol/messages.js'
+  import { monitorName } from '../../protocol/monitors.js'
+  import { reader } from '../../protocol/settings.js'
+  import { clamp } from '../../protocol/transport.js'
+  import type { CanvasView } from '../../rendering/canvas.js'
+  import { bindInteractions } from '../../rendering/interactions.js'
+  import LatkitCanvas from '../../rendering/LatkitCanvas.svelte'
+  import { plotScene } from '../../rendering/scenes.js'
+  import { nativeTheme } from '../../rendering/theme.js'
   import { bridge } from '../bridge.js'
   import type { Clock } from '../clock.js'
-  import type { CanvasView } from '../latkit/canvas.js'
-  import { bindInteractions } from '../latkit/interactions.js'
-  import LatkitCanvas from '../latkit/LatkitCanvas.svelte'
-  import { refreshResults } from '../latkit/results.js'
-  import { plotScene } from '../latkit/scenes.js'
-  import { nativeTheme } from '../latkit/theme.js'
   import { contextOf, nativeMenu } from '../menu.js'
   import { plotCamera, sameWindow } from './plot.js'
 
@@ -57,7 +56,6 @@
   const results = $derived(viewState.results)
   const output = $derived(results?.outputs.find((each) => sameField(each, monitor)))
   const recorded = $derived(!!output)
-  const frames = $derived(results?.frames ?? 0)
   const ids = $derived(output?.ids ?? [])
   const scene = $derived.by(() => {
     void themeVersion
@@ -80,7 +78,6 @@
     return `${String(sampleId)}: ${value} at ${formatNumber(sample.at)} s`
   })
 
-  $effect(() => refreshResults(tiles, frames))
   $effect(() => {
     if (plotView) plotView.camera = camera
   })
@@ -150,18 +147,10 @@
       hoveredId = hit?.row.id
     })
     const unregister = register(view)
-    const seek = (event: PointerEvent) => {
-      if (
-        event.buttons ||
-        event.pointerType === 'touch' ||
-        clock.state.status !== 'paused' ||
-        clock.state.follow
-      )
-        return
-      const point = view.position([event.offsetX, event.offsetY])
-      if (point) clock.seek(clamp(point[0], clock.state.span))
-    }
-    canvas.addEventListener('pointermove', seek)
+    const seek = view.on('at', (at) => {
+      if (clock.state.status === 'paused' && !clock.state.follow && at !== clock.state.t)
+        clock.seek(clamp(at, clock.state.span))
+    })
     const hooks = canvas as HTMLCanvasElement & {
       gridkitPlot?: () => unknown
       gridkitPoint?: (at: number, value: number) => unknown
@@ -187,7 +176,7 @@
       unregister()
       disconnect()
       hover()
-      canvas.removeEventListener('pointermove', seek)
+      seek()
       delete hooks.gridkitPlot
       delete hooks.gridkitPoint
       delete hooks.gridkitRead

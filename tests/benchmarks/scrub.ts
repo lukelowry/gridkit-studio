@@ -80,24 +80,21 @@ export async function run() {
     'View.at is assigned time; drawn counts View.stats.frames. Seek latency waits for a new native frame.'
   try {
     assert.ok(await bench.gridkit(), 'GridKit is required')
-    const { uri, network } = await bench.openCase('cases/ACTIVSg10k.case.json')
-    const key = uri.toString()
-    const session = bench.studio.get(key)!
+    const { uri } = await bench.openCase('cases/ACTIVSg10k/ACTIVSg10k.case.json')
     await bench.record('Bus', ['Vm', 'Va'], uri)
-    bench.explorer(
-      'Run Dynamic Simulation',
-      await bench.writeSolver(
-        {
-          tmax: 10,
-          dt_monitor: 0.01,
-          events: [
-            { time: 1, type: 'fault_on', bus: 30399, R: 0, X: 0.01 },
-            { time: 1.15, type: 'fault_off', bus: 30399 },
-          ],
-        },
-        uri,
-      ),
+    const solver = await bench.writeSolver(
+      {
+        tmax: 10,
+        dt_monitor: 0.01,
+        events: [
+          { time: 1, type: 'fault_on', bus: 30399, R: 0, X: 0.01 },
+          { time: 1.15, type: 'fault_off', bus: 30399 },
+        ],
+      },
+      uri,
     )
+    const { session, network } = await bench.openSolver(solver)
+    bench.explorer('Run DynamicSimulation', solver)
     await until(
       () => session.run?.state === 'complete' || session.run?.state === 'failed',
       'GridKit completes',
@@ -110,7 +107,7 @@ export async function run() {
     session.showMonitor({ table: 'Bus', field: 'Vm' })
     session.map({ table: 'Bus', field: 'Vm' }, ['vertexColor'])
     session.map({ table: 'Bus', field: 'Va' }, ['vertexHeight'])
-    await vscode.commands.executeCommand('gridkitStudio.openMonitor', uri)
+    await vscode.commands.executeCommand('gridkitStudio.openMonitor', solver)
     const monitor = await bench.view('monitor')
     await visible(monitor, 'canvas[data-rendered=true]')
     const drawnAt = (t: number, after = -1) =>

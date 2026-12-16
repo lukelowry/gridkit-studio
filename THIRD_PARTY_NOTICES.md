@@ -7,7 +7,7 @@ GridKit Studio bundles the software below, and its repository holds GridKit's ex
 GridKit's solver, SUNDIALS, SuiteSparse/KLU, and Emscripten runtime are shipped
 in `dist/solver/`. Their notices and license texts are included in
 `dist/solver/licenses/`. The source revision and artifact checksums are recorded
-in `dist/solver/build.json`; the build pins its download in `scripts/solver.lock.json`.
+in `dist/solver/build.json`. The build verifies the files in `vendor/engine/` against `scripts/engine.lock.json`.
 
 ## latkit
 
@@ -20,7 +20,7 @@ The bundled native runtime and standalone worker include the notices in
 
 The catalog compiler, parser and result readers adapt code from GridKit Server d0824fc. Copyright (c) 2026 Luke Lowery. MIT License.
 
-## @noble/hashes and vscode-uri
+## @noble/hashes, Zod and vscode-uri
 
 Their MIT license texts are included in `dist/licenses/`.
 
@@ -50,7 +50,7 @@ The wrench and lightning bolt in the Studio icons are adapted from Google's Mate
 
 ## GridKit case data
 
-The cases in `cases/` are [GridKit develop's PhasorDynamics cases](https://github.com/ORNL/GridKit/tree/0ff72a120d6b0a895ccefd3db5e2b259e2d25d0f/cases/PhasorDynamics), copied by `scripts/cases.mjs`, with the signals this repository's runs record added to some of their `mon` lists. GridKit provides the dynamics models, and the networks come from:
+The cases in `cases/` are [GridKit develop's PhasorDynamics cases](https://github.com/ORNL/GridKit/tree/b12ae10e91f2f4e2e63d1af82ee3820f60208c77/cases/PhasorDynamics), adapted with recording selections and distinct element names for output columns. The IEEE39 and WECC240 partitions and mapping and scale icons come from gridkit-web. GridKit provides the dynamics models, and the networks come from:
 
 - ACTIVSg2000, ACTIVSg10k, ACTIVSg25k, ACTIVSg70k and IEEE39: [Texas A&M electric grid test cases](https://electricgrids.engr.tamu.edu/electric-grid-test-cases/)
 - WECC240: [National Laboratory of the Rockies test case repository](https://www.nlr.gov/grid/test-case-repository)

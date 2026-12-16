@@ -105,7 +105,10 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "esbuild"
-    ]
+    ],
+    "patchedDependencies": {
+      "latkit@0.20.0": "patches/latkit@0.20.0.patch"
+    }
   },
   "capabilities": {
     "untrustedWorkspaces": {

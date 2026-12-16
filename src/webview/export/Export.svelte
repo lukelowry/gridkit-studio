@@ -20,6 +20,7 @@
     CHOICES,
     type ExportChoices,
     type ExportJob,
+    outputSize,
     problemOf,
     videoTimes,
     viewsOf,
@@ -72,10 +73,9 @@
       ? problemOf(job, viewState)
       : 'Run a simulation or open results to export them.',
   )
+  const dimensions = $derived(outputSize(job))
   const size = $derived(
-    SIZES.find(
-      ([width, height]) => width === style['export.width'] && height === style['export.height'],
-    ),
+    SIZES.find(([width, height]) => width === dimensions[0] && height === dimensions[1]),
   )
 
   $effect(() => bridge.save({ choices }))
@@ -255,17 +255,17 @@
         <NumberField
           label="Width"
           unit="px"
-          step={1}
+          step={video ? 4 : 1}
           min={4}
-          value={style['export.width']}
+          value={dimensions[0]}
           onchange={(width) => set('export.width', width)}
         />
         <NumberField
           label="Height"
           unit="px"
-          step={1}
+          step={video ? 2 : 1}
           min={2}
-          value={style['export.height']}
+          value={dimensions[1]}
           onchange={(height) => set('export.height', height)}
         />
         <NumberField

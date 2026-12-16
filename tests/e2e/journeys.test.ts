@@ -37,6 +37,37 @@ async function png(path: string): Promise<PNG> {
   return image
 }
 
+/** A valid MP4 can still have the entire picture squeezed into its top left corner. */
+async function videoFrame(preview: Frame, path: string, width: number, height: number) {
+  const bytes = await readFile(path)
+  const frame = await preview.evaluate(async (encoded) => {
+    const clip = document.querySelector('video')!
+    await new Promise<void>((resolve, reject) => {
+      clip.onerror = () => reject(new Error(clip.error?.message ?? 'Cannot decode the video'))
+      clip.onloadedmetadata = () => {
+        clip.currentTime = clip.duration / 2
+      }
+      clip.onseeked = () => resolve()
+      clip.src = 'data:video/mp4;base64,' + encoded
+    })
+    const canvas = document.createElement('canvas')
+    canvas.width = 160
+    canvas.height = 90
+    const context = canvas.getContext('2d')!
+    context.drawImage(clip, 0, 0, canvas.width, canvas.height)
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
+    const red = pixels.filter((_, i) => i % 4 === 0)
+    const corners = [red[0], red[canvas.width - 1], red[red.length - canvas.width], red.at(-1)]
+    return { size: [clip.videoWidth, clip.videoHeight], corners, darkest: Math.min(...red) }
+  }, bytes.toString('base64'))
+  assert.deepEqual(frame.size, [width, height], path)
+  assert.ok(
+    frame.corners.every((red) => red! > 80),
+    `${path} has black borders: ${frame.corners}`,
+  )
+  assert.ok(frame.darkest < 180, `${path} is blank`)
+}
+
 suite('Journeys', function () {
   this.timeout(180_000)
   let bench: TestHost
@@ -244,7 +275,7 @@ suite('Journeys', function () {
     await together(reopened, 0.75, 0.75)
   })
 
-  test('the Network is saved as a picture, and the Monitor as a video', async () => {
+  test('the Network image keeps its size and each video layout fills the frame', async () => {
     const network = await bench.open()
     // A video keeps the Network's idle framing: its camera and canvas size.
     await idle(network)
@@ -277,32 +308,62 @@ suite('Journeys', function () {
     assert.ok(Math.abs(width - 2 * shown) <= 2, `${width} wide for ${shown}`)
 
     await bench.results()
-    const video = vscode.Uri.joinPath(bench.uri, '..', 'IEEE39 run.mp4')
-    await rm(video.fsPath, { force: true })
     const exporter = await bench.show('export')
     await visible(exporter, '[data-testid="export"]')
-    for (const [name, on] of [
-      ['Network', false],
-      ['Monitor', true],
-    ] as const) {
-      const toggle = exporter.getByRole('switch', { name, exact: true })
-      if (((await toggle.getAttribute('aria-checked')) === 'true') !== on) await toggle.click()
-    }
-    await exporter.getByLabel('Size', { exact: true }).selectOption({ label: '720p' })
+    await exporter.getByLabel('Theme', { exact: true }).selectOption({ label: 'Light' })
     const start = exporter.locator('[data-testid="export-start"]')
-    await until(() => start.isEnabled(), 'the export can start')
-    await start.press('Enter')
-    await bench.dialog(video.fsPath)
-    await until(
-      async () =>
-        !(await exporter.evaluate<boolean>('gridkitExport().running')) &&
-        (await readFile(video.fsPath).then(
-          () => true,
-          () => false,
-        )),
-      'the video written',
+    const videos: [string, number, number][] = []
+    for (const [mode, width, height] of [
+      ['Network', 1280, 720],
+      ['Stacked', 1920, 1080],
+      ['Side by side', 1280, 720],
+      ['Monitor', 1280, 720],
+    ] as const) {
+      const video = vscode.Uri.joinPath(bench.uri, '..', `IEEE39 ${mode}.mp4`)
+      await rm(video.fsPath, { force: true })
+      const both = mode === 'Stacked' || mode === 'Side by side'
+      for (const name of ['Network', 'Monitor']) {
+        const toggle = exporter.getByRole('switch', { name, exact: true })
+        const on = both || mode === name
+        if (((await toggle.getAttribute('aria-checked')) === 'true') !== on) await toggle.click()
+      }
+      if (both) await exporter.getByLabel('Layout', { exact: true }).selectOption({ label: mode })
+      await exporter.getByLabel('Size', { exact: true }).selectOption({ label: `${height}p` })
+      await until(() => start.isEnabled(), 'the export can start')
+      await start.press('Enter')
+      await bench.dialog(video.fsPath)
+      await until(
+        async () => !(await exporter.evaluate<boolean>('gridkitExport().running')),
+        'the video written',
+      )
+      videos.push([video.fsPath, width, height])
+    }
+    // Decode in a test webview. VS Code's workbench only plays media from its own origin.
+    const panel = vscode.window.createWebviewPanel(
+      'videoCheck',
+      'Video check',
+      vscode.ViewColumn.One,
+      {
+        enableScripts: true,
+        localResourceRoots: [],
+      },
     )
-    const bytes = await readFile(video.fsPath)
-    assert.equal(bytes.toString('ascii', 4, 8), 'ftyp', 'an MP4')
+    try {
+      panel.webview.html =
+        '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; media-src data:"><video id="video-check"></video>'
+      const preview = await until(async () => {
+        for (const frame of bench.page.frames())
+          if (
+            await frame
+              .locator('#video-check')
+              .count()
+              .catch(() => 0)
+          )
+            return frame
+      }, 'the video preview')
+      for (const [path, width, height] of videos) await videoFrame(preview, path, width, height)
+    } finally {
+      panel.dispose()
+    }
   })
 })

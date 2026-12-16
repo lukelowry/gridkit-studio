@@ -1,6 +1,6 @@
-import { sha256 } from '../../platform/crypto.js'
-import type { FieldDefinition } from '../../protocol/document.js'
-import { Case, type DerivedColumn } from '../case.js'
+import { Case, type DerivedColumn } from '../model/case.js'
+import { sha256 } from '../platform/crypto.js'
+import type { FieldDefinition } from '../protocol/document.js'
 import { components } from './definition.js'
 import { validateVersion } from './parse.js'
 import { partition } from './partition.js'
@@ -33,24 +33,37 @@ export async function overlay(
     fields.get(type)!.push({ name, kind, label: name, ...extras })
     derived.get(type)!.set(name, reader)
   }
-  const buses = base.table('Bus')
-  const numbers = Array.from(buses.records, (_, i) => Number(base.native(buses, i)))
-  async function load(key: string, apply: (value: unknown) => void) {
+  // The case columns already hold the native IDs shared by all its solvers.
+  const busNumbers = () => base.columns().tables.get('Bus')!.ids as readonly number[]
+  // Start I/O together. Keep field order and the fingerprint independent of completion order.
+  async function load(key: string) {
     const path = study.inputs[key]
     if (!path) return
     try {
       const bytes = await read(path)
-      hashes.push(await sha256(bytes))
-      apply(JSON.parse(new TextDecoder().decode(bytes)))
+      return { key, hash: await sha256(bytes), bytes }
     } catch (error) {
-      errors.push(key + ' ' + String(error))
+      return { key, error }
     }
   }
-  await load('state_file', (input) => {
+  const [stateFile, partitionFile] = await Promise.all([load('state_file'), load('partition_file')])
+  function apply(file: Awaited<ReturnType<typeof load>>, use: (value: unknown) => void) {
+    if (!file) return
+    try {
+      if ('error' in file) throw file.error
+      hashes.push(file.hash)
+      use(JSON.parse(new TextDecoder().decode(file.bytes)))
+    } catch (error) {
+      errors.push(file.key + ' ' + String(error))
+    }
+  }
+  apply(stateFile, (input) => {
     const state = object(input)
     if (state.header !== undefined) validateVersion(object(state.header))
     const bus = object(state.buses ?? {})
     const devices = object(state.devices ?? {})
+    const numbers = busNumbers()
+    let voltages = false
     const vr = new Float64Array(numbers.length).fill(NaN)
     const vi = vr.slice()
     numbers.forEach((n, row) => {
@@ -63,48 +76,58 @@ export async function overlay(
         !Number.isFinite(Vi)
       )
         throw Error('Invalid voltage for bus ' + n)
+      voltages = true
       vr[row] = Vr
       vi[row] = Vi
     })
     const columns = new Map<string, Map<string, Float64Array>>()
-    for (const model of components) {
-      const table = base.tables.get(model.class)
-      if (!table || !table.records.length) continue
-      const values = new Map<string, Float64Array>()
-      columns.set(model.class, values)
-      for (let i = 0; i < table.records.length; i++) {
-        const id = String(base.native(table, i))
-        if (!Object.hasOwn(devices, id)) continue
-        for (const [key, v] of Object.entries(object(devices[id]))) {
-          if (typeof v !== 'boolean' && (typeof v !== 'number' || !Number.isFinite(v)))
-            throw Error('Invalid initial value ' + key + ' for ' + id)
-          if (!values.has(key)) values.set(key, new Float64Array(table.records.length).fill(NaN))
-          values.get(key)![i] = Number(v)
+    if (state.devices != null)
+      for (const model of components) {
+        const ids = base.columns().tables.get(model.class)?.ids
+        if (!ids?.length) continue
+        const values = new Map<string, Float64Array>()
+        columns.set(model.class, values)
+        for (let i = 0; i < ids.length; i++) {
+          const id = ids[i]!
+          if (!Object.hasOwn(devices, id)) continue
+          const device = object(devices[id])
+          for (const key in device) {
+            const v = device[key]
+            if (typeof v !== 'boolean' && (typeof v !== 'number' || !Number.isFinite(v)))
+              throw Error('Invalid initial value ' + key + ' for ' + id)
+            let column = values.get(key)
+            if (!column) {
+              column = new Float64Array(ids.length).fill(NaN)
+              values.set(key, column)
+            }
+            column[i] = Number(v)
+          }
         }
       }
+    if (voltages) {
+      for (const [key, values] of [
+        ['Vr', vr],
+        ['Vi', vi],
+      ] as const)
+        add('Bus', 'state.' + key, 'number', (o, n) => values.slice(o, o + n), { unit: 'p.u.' })
+      for (const [key, fn, unit] of [
+        ['Vm', Math.hypot, 'p.u.'],
+        ['Va', Math.atan2, 'rad'],
+      ] as const)
+        add(
+          'Bus',
+          'state.' + key,
+          'number',
+          (o, n) => Float64Array.from({ length: n }, (_, i) => fn(vi[o + i]!, vr[o + i]!)),
+          { unit },
+        )
     }
-    for (const [key, values] of [
-      ['Vr', vr],
-      ['Vi', vi],
-    ] as const)
-      add('Bus', 'state.' + key, 'number', (o, n) => values.slice(o, o + n), { unit: 'p.u.' })
-    for (const [key, fn, unit] of [
-      ['Vm', Math.hypot, 'p.u.'],
-      ['Va', Math.atan2, 'rad'],
-    ] as const)
-      add(
-        'Bus',
-        'state.' + key,
-        'number',
-        (o, n) => Float64Array.from({ length: n }, (_, i) => fn(vi[o + i]!, vr[o + i]!)),
-        { unit },
-      )
     for (const [type, values] of columns)
       for (const [key, col] of values)
         add(type, 'state.' + key, 'number', (o, n) => col.slice(o, o + n))
   })
-  await load('partition_file', (input) => {
-    const { group, shared, labels } = partition(input, numbers)
+  apply(partitionFile, (input) => {
+    const { group, shared, labels } = partition(input, busNumbers())
     if (labels.length > 256) throw Error('At most 256 partition colors are available.')
     add('Bus', 'partition.group', 'number', (o, n) => Float64Array.from(group.subarray(o, o + n)), {
       categories: labels,

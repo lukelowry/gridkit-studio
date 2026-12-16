@@ -12,7 +12,7 @@ View and simulate [GridKit](https://github.com/ORNL/GridKit) power-system cases 
 
 ## Explore a case
 
-Open a `.case.json` file. Select a bus or branch in the network to find it in the Case table. Use **Network Mappings** to choose what to display and **Network Scales** to set the ranges.
+Open a `.case.json` file. Select a bus or branch to find it in the Data panel. Model shows connections and parameters. State shows initial values when the solver supplies a state file. Use **Network Mappings** to choose what to display and **Network Scales** to set the ranges.
 
 ![Bus voltages during a fault in ACTIVSg25k](docs/media/activsg25k.png)
 

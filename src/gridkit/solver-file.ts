@@ -4,7 +4,7 @@ export function object(value: unknown): Json {
     throw Error('Expected a JSON object')
   return value as Json
 }
-export type Study = {
+type Study = {
   format: 'csv' | 'binary'
   inputs: Map<string, string>
   output?: string

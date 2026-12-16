@@ -10,6 +10,7 @@ import { PNG } from 'pngjs'
 import * as vscode from 'vscode'
 
 import type { TileRequest } from '../../src/protocol/data.js'
+import { menuContext } from '../../src/protocol/menus.js'
 import {
   idle,
   simpleDialog,
@@ -87,8 +88,9 @@ suite('Journeys', function () {
     await until(() => network.evaluate<boolean>('gridkitSelection().orbit !== 0'), 'orbit starts')
     await bench.title('Toggle Orbit')
     await until(() => network.evaluate<boolean>('gridkitSelection().orbit === 0'), 'orbit stops')
-    const table = await bench.show('case')
+    const table = await bench.show('data')
     await visible(table, 'tbody .cell')
+    assert.ok(await table.getByRole('button', { name: 'State', exact: true }).isDisabled())
     await bench.title('Fit All')
     await idle(network)
     const box = (await network.locator('canvas').boundingBox())!
@@ -145,6 +147,19 @@ suite('Journeys', function () {
       'gridkitStats().mappings',
     )
     assert.equal(drawn.vertexColor.field, 'partition.group')
+    const data = await bench.show('data')
+    const kv = 'thead th[data-field="params.kv"]'
+    const vr = 'tbody td[data-field="state.Vr"]'
+    await visible(data, kv)
+    assert.equal(await data.locator('[data-field^="state."]').count(), 0)
+    await data.getByRole('button', { name: 'State', exact: true }).click()
+    await visible(data, vr)
+    assert.equal(await data.locator('[data-field^="params."], [data-field^="ports."]').count(), 0)
+    assert.equal(await data.getByRole('combobox').count(), 0)
+    assert.equal(await data.locator('table').getAttribute('aria-label'), 'State Bus fields')
+    await data.getByRole('button', { name: 'Model', exact: true }).click()
+    await visible(data, kv)
+    assert.equal(await data.locator(vr).count(), 0)
     session.channel('vertexColor', { table: 'Bus', field: 'params.kv' })
     assert.equal(session.mappings.vertexColor?.field, 'params.kv')
     session.channel('vertexColor', 'auto')
@@ -223,7 +238,7 @@ suite('Journeys', function () {
     bench.session.transport.seek(0)
     bench.session.transport.play()
     await together(monitor, 0.001, end - 0.001)
-    await bench.show('case')
+    await bench.show('data')
     bench.session.transport.pause()
     bench.session.transport.seek(0.75)
     const reopened = await bench.show('monitor')
@@ -243,7 +258,18 @@ suite('Journeys', function () {
     )
     const image = vscode.Uri.joinPath(bench.uri, '..', 'IEEE39 network.png')
     await rm(image.fsPath, { force: true })
-    await bench.title('Export Image')
+    const summary = await bench.studio.files.read(bench.key)
+    const context = menuContext(summary, {
+      uri: summary.uri,
+      version: summary.version,
+      origin: 'network',
+    })
+    const { command } = bench.menus.find('webview/context', 'Export Image', {
+      ...bench.keys(),
+      ...context,
+      webviewId: 'gridkitStudio.network',
+    })
+    bench.command(command, context)
     await bench.dialog(image.fsPath)
     const { width } = await png(image.fsPath)
     const shown = await network.evaluate<number>(

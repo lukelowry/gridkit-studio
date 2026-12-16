@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { Case } from '../case.js'
+import { Case } from '../model/case.js'
 import { catalog } from './definition.js'
 import { recordingOf } from './recording.js'
 

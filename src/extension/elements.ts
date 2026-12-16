@@ -45,8 +45,8 @@ export function registerElements({ studio, registrations, command, focus, values
       )
       if (element) session.select(element)
     })
-  for (const id of ['openCasePanel', 'revealInCasePanel'] as const)
-    command(id, ({ session, element }) => focus(session, 'case', element))
+  for (const id of ['openDataPanel', 'revealInDataPanel'] as const)
+    command(id, ({ session, element }) => focus(session, 'data', element))
   command('openMonitor', ({ session }) => focus(session, 'monitor'))
   // Opens the JSON at the element in context and its field, or at the start without an element.
   command('showJson', ({ session, element, field }) =>

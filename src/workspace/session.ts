@@ -100,7 +100,6 @@ export class Session {
   #shown: Field[]
   #listed?: MonitorList
   #table: TableState
-  #rows?: number
   #selection?: Element
   #networkSelection?: readonly Entity[]
   #framing?: Framing
@@ -121,8 +120,9 @@ export class Session {
   refresh(): void {
     if (!this.#holds.has('active') || this.#running || this.#retryOnly || this.#closed) return
     const file = this.#studio.files.get(this.uri)
-    const path = file?.summary?.study?.output
-    if (!path || file?.stale) return
+    const summary = file?.summary
+    const path = summary?.study?.output
+    if (!summary || !path || file?.stale) return
     this.#loading?.abort()
     const load = (this.#loading = new AbortController())
     const check = async () => {
@@ -138,7 +138,7 @@ export class Session {
         return
       }
       this.show(undefined)
-      const result = await this.#read(path, reference(vscode.Uri.parse(this.uri)), load.signal)
+      const result = await this.#read(summary, path, load.signal)
       if (load.signal.aborted || !result.frames || !result.outputs.length)
         this.#studio.closeResults(result.id)
       else {
@@ -241,9 +241,6 @@ export class Session {
   }
   get table(): TableState {
     return this.#table
-  }
-  get rows(): number | undefined {
-    return this.#rows
   }
   get selection(): Element | undefined {
     return this.#selection
@@ -645,21 +642,12 @@ export class Session {
     this.#changed()
   }
 
-  /** The only writer of the Case panel's state; `save` is false while typing a filter. The panel
-   *  renders what it is sent, so changes made while it is hidden appear when it opens. */
-  setTable(change: Partial<TableState>, save = true): void {
+  setTable(change: Partial<TableState>): void {
     const summary = this.#studio.files.get(this.uri)?.summary
     const table = changedTable(summary, this.#table, change)
-    const same = JSON.stringify(table) === JSON.stringify(this.#table)
+    if (JSON.stringify(table) === JSON.stringify(this.#table)) return
     this.#table = table
-    if (save) this.#save()
-    if (!same) this.#changed()
-  }
-
-  /** Sets the filtered row count shown in the Case panel's title; not saved. */
-  setRows(rows: number): void {
-    if (rows === this.#rows) return
-    this.#rows = rows
+    this.#save()
     this.#changed()
   }
 
@@ -692,15 +680,13 @@ export class Session {
   }
 
   /** Opens `path` in the worker under a new id, open until the session closes it. */
-  async #read(path: string, solver?: string, signal?: AbortSignal): Promise<Results> {
+  async #read(summary: Summary, path: string, signal: AbortSignal): Promise<Results> {
     const results = randomUUID()
     try {
-      return await this.#studio.withCase(this.uri, (revision) =>
-        this.#studio.client.worker.call(
-          'open',
-          { ...revision, results, path, ...(solver && { solver }) },
-          signal,
-        ),
+      return await this.#studio.client.worker.call(
+        'open',
+        { ...revisionOf(summary), results, path, solver: reference(vscode.Uri.parse(this.uri)) },
+        signal,
       )
     } catch (error) {
       // The reply may have crossed with the cancellation.
@@ -711,9 +697,8 @@ export class Session {
 
   /** Reload View: retries the case file, pending results and the unanswered describe request. */
   retry(): void {
-    this.#studio.files.retry(this.uri)
     this.#retryOnly = false
-    this.refresh()
+    this.#studio.files.retry(this.uri)
     const current = this.#results
     if (current && !this.#described) void this.#describe(current.id)
   }

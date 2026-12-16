@@ -1,66 +1,43 @@
-/** Case panel commands: type, columns, sort order and filters. They change the session's table
- *  state whether or not the panel is shown, using VS Code pickers instead of in-panel controls. */
+/** Native column, sort and filter actions for the Data panel. */
 
 import * as vscode from 'vscode'
 
-import { shownColumns, shownType, tableFields } from '../protocol/cells.js'
+import { columnKey, dataTypes, shownColumns, shownType, tableFields } from '../protocol/cells.js'
 import { fieldDefinition, leaf, tableDefinition, tableLabel } from '../protocol/document.js'
 import type { Summary } from '../protocol/messages.js'
 import type { Commands, Context } from './commands.js'
 
-export function registerTable({ command, valuesOf }: Commands) {
+export function registerData({ command, studio, valuesOf }: Commands) {
   const shownTypeOf = ({ session }: Context, summary: Summary) => {
     const type = shownType(summary, session.table)
     if (!type || !tableDefinition(summary.definition, type))
       throw new Error('This case has no elements to show.')
     return type
   }
-  command('chooseType', async (context) => {
+  command('chooseElementType', async (context) => {
     const { session } = context
     const summary = await context.summary()
-    const { definition, counts } = summary
-    type Item = vscode.QuickPickItem & { type: string }
-    const items: Item[] = Object.entries(counts)
-      .filter(([, count]) => count)
-      .map(([type, count]) => ({
-        label: tableLabel(definition, type),
-        description: count.toLocaleString(),
-        type,
-      }))
-    const picker = vscode.window.createQuickPick<Item>()
-    picker.title = 'Choose Type'
-    picker.placeholder = 'Element type'
-    picker.items = items
-    const current = shownType(summary, session.table)
-    picker.activeItems = items.filter((item) => item.type === current)
-    picker.onDidAccept(() => {
-      const type = picker.selectedItems[0]?.type
-      if (type) session.setTable({ type })
-      picker.hide()
+    const section = session.table.section
+    const current = shownTypeOf(context, summary)
+    const items = dataTypes(summary, section).map(({ name, label }) => {
+      const count = summary.counts[name]!
+      const rows = count.toLocaleString() + (count === 1 ? ' row' : ' rows')
+      return { label, type: name, description: name === current ? rows + ' (current)' : rows }
     })
-    picker.onDidHide(() => picker.dispose())
-    picker.show()
-  })
-  // Filters on each keystroke without saving; Escape restores the old filter, Enter saves.
-  command('filterRows', async (context) => {
-    const { session } = context
-    const summary = await context.summary()
-    const before = session.table.filter
-    let kept = false
-    const input = vscode.window.createInputBox()
-    input.title = 'Filter ' + tableLabel(summary.definition, shownTypeOf(context, summary))
-    input.prompt = 'Rows whose name contains'
-    input.value = before ?? ''
-    input.onDidChangeValue((filter) => session.setTable({ filter }, false))
-    input.onDidAccept(() => {
-      kept = true
-      input.hide()
+    const choice = await vscode.window.showQuickPick(items, {
+      title: 'Element type',
+      placeHolder: section === 'state' ? 'Choose a state table' : 'Choose a model table',
     })
-    input.onDidHide(() => {
-      session.setTable({ filter: kept ? input.value : before })
-      input.dispose()
-    })
-    input.show()
+    if (!choice || choice.type === current) return
+    const file = studio.files.get(session.uri)
+    if (
+      studio.get(session.uri) !== session ||
+      file?.stale ||
+      file?.summary !== summary ||
+      session.table.section !== section
+    )
+      return
+    session.setTable({ type: choice.type })
   })
   command('chooseColumns', async (context) => {
     const { session } = context
@@ -70,7 +47,7 @@ export function registerTable({ command, valuesOf }: Commands) {
     const type = shownTypeOf(context, summary)
     const visible = shownColumns(summary, table, type)
     const selected = await vscode.window.showQuickPick(
-      tableFields(summary, type).map((field) => {
+      tableFields(summary, type, table.section).map((field) => {
         const group = field.includes('.') ? field.slice(0, field.indexOf('.')) : ''
         const unit = fieldDefinition(definition, type, field)?.unit
         return {
@@ -84,17 +61,17 @@ export function registerTable({ command, valuesOf }: Commands) {
     )
     if (selected)
       session.setTable({
-        columns: { ...table.columns, [type]: selected.map((item) => item.field) },
+        columns: { ...table.columns, [columnKey(table, type)]: selected.map((item) => item.field) },
       })
   })
   command('resetColumns', async (context) => {
     const { session } = context
     const { table } = session
     const type = shownTypeOf(context, await context.summary())
-    if (table.columns?.[type])
+    if (table.columns?.[columnKey(table, type)])
       session.setTable({
         columns: Object.fromEntries(
-          Object.entries(table.columns).filter(([each]) => each !== type),
+          Object.entries(table.columns).filter(([each]) => each !== columnKey(table, type)),
         ),
       })
   })
@@ -106,7 +83,9 @@ export function registerTable({ command, valuesOf }: Commands) {
     session.setTable({
       columns: {
         ...table.columns,
-        [type]: shownColumns(summary, table, type).filter((each) => each !== field?.field),
+        [columnKey(table, type)]: shownColumns(summary, table, type).filter(
+          (each) => each !== field?.field,
+        ),
       },
     })
   })
@@ -127,5 +106,5 @@ export function registerTable({ command, valuesOf }: Commands) {
       throw new Error(leaf(field.field) + ' holds no single value to filter by.')
     session.setTable({ type: field.table, equal: { field: field.field, value } })
   })
-  command('clearFilter', ({ session }) => session.setTable({ filter: undefined, equal: undefined }))
+  command('clearFilter', ({ session }) => session.setTable({ equal: undefined }))
 }

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { Case } from '../library/case.js'
-import { catalog } from '../library/gridkit/definition.js'
-import { diagnose } from '../library/issues.js'
+import { catalog } from '../gridkit/definition.js'
+import { Case } from '../model/case.js'
+import { diagnose } from '../model/issues.js'
 import { summarize } from './parsed.js'
 
 const text = '{"buses":[{"class":"Bus","number":1,"name":"one","params":{"kv":230}}]}'

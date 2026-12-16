@@ -1,6 +1,6 @@
 /** The worker side of the extension's RPC: answers requests with handlers, and sends events. */
 
-import { awaitedWork } from '../library/turns.js'
+import { awaitedWork } from '../model/turns.js'
 import { port, ready } from '../platform/worker.js'
 import type { FromWorker } from '../protocol/messages.js'
 import { answerer, type Api, type Handlers } from '../protocol/rpc.js'

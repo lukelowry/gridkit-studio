@@ -291,7 +291,7 @@
     if (entities[0]) canvasView.fit({ reveal: { data, ...entities[0] } })
   })
   onMount(() => {
-    const off = bridge.on((message) => {
+    const off = bridge.connect((message) => {
       if (message.kind === 'state') {
         const previous = viewState
         viewState = message.state
@@ -365,76 +365,77 @@
         }
       }
     })
-    const hooks = window as Window & {
-      gridkitLifecycle?: () => unknown
-      gridkitStats?: () => unknown
-      gridkitSample?: (field: string, bus: number) => Promise<unknown>
-      gridkitSelection?: () => unknown
-      gridkitLocate?: (entity: Entity) => unknown
-      gridkitLose?: () => void
-    }
-    hooks.gridkitLifecycle = () => ({
-      visible: page.visible,
-      hidden: document.hidden,
-      summary: loadedCase?.summary.version,
-      rows: loadedCase?.summary.fingerprint,
-      view: !!canvasView,
-      gpu: !!page.gpu,
-    })
-    hooks.gridkitStats = () => {
-      const gpu = page.gpu
-      if (!canvasView || !gpu) return undefined
-      const { view } = canvasView
-      return {
-        ...view.stats,
-        complete: view.complete,
-        waiting: view.waiting,
-        space: view.scene.space,
-        work: gpu.work,
-        resident: gpu.resident,
-        uploading: gpu.uploading,
-        lost: gpu.lost,
-        at: view.at,
-        requestedAt: clock.now(),
-        covered: view.complete,
-        recordings: tiles.length,
-        mappings: loadedCase?.mappings,
+    if (__GRIDKIT_TEST__) {
+      const hooks = window as Window & {
+        gridkitLifecycle?: () => unknown
+        gridkitStats?: () => unknown
+        gridkitSample?: (field: string, bus: number) => Promise<unknown>
+        gridkitSelection?: () => unknown
+        gridkitLocate?: (entity: Entity) => unknown
+        gridkitLose?: () => void
       }
-    }
-    hooks.gridkitSelection = () =>
-      canvasView && {
-        entities: canvasView.view.selection.flatMap((group) =>
-          group.ids.map((id) => ({ table: group.table, id })),
-        ),
-        camera: canvasView.view.camera,
-        projection,
-        orbit,
+      hooks.gridkitLifecycle = () => ({
+        visible: page.visible,
+        hidden: document.hidden,
+        summary: loadedCase?.summary.version,
+        rows: loadedCase?.summary.fingerprint,
+        view: !!canvasView,
+        gpu: !!page.gpu,
+      })
+      hooks.gridkitStats = () => {
+        const gpu = page.gpu
+        if (!canvasView || !gpu) return undefined
+        const { view } = canvasView
+        return {
+          ...view.stats,
+          complete: view.complete,
+          waiting: view.waiting,
+          space: view.scene.space,
+          work: gpu.work,
+          resident: gpu.resident,
+          uploading: gpu.uploading,
+          lost: gpu.lost,
+          at: view.at,
+          requestedAt: clock.now(),
+          covered: view.complete,
+          recordings: tiles.length,
+          mappings: loadedCase?.mappings,
+        }
       }
-    hooks.gridkitSample = async (field, bus) => {
-      const opened = canvasView
-      if (!opened) return null
-      const { view } = opened
-      // complete describes the last frame. A replacement source may still need its first draw.
-      await view.done({ signal: opened.lifetime })
-      const source = feed?.source('Bus', field)
-      if (!source) return null
-      const snapshot = view.snapshot(source.name)
-      try {
-        return snapshot?.get('Bus', bus, field, { at: view.at }) ?? null
-      } finally {
-        snapshot?.destroy()
+      hooks.gridkitSelection = () =>
+        canvasView && {
+          entities: canvasView.view.selection.flatMap((group) =>
+            group.ids.map((id) => ({ table: group.table, id })),
+          ),
+          camera: canvasView.view.camera,
+          projection,
+          orbit,
+        }
+      hooks.gridkitSample = async (field, bus) => {
+        const opened = canvasView
+        if (!opened) return null
+        const { view } = opened
+        // complete describes the last frame. A replacement source may still need its first draw.
+        await view.done({ signal: opened.lifetime })
+        const source = feed?.source('Bus', field)
+        if (!source) return null
+        const snapshot = view.snapshot(source.name)
+        try {
+          return snapshot?.get('Bus', bus, field, { at: view.at }) ?? null
+        } finally {
+          snapshot?.destroy()
+        }
       }
+      hooks.gridkitLocate = (entity) =>
+        canvasView && loadedCase
+          ? canvasView.view.screenOf(
+              { data: loadedCase.data.name, ...entity },
+              { signal: canvasView.lifetime },
+            )
+          : null
+      // Simulates a GPU reset, so tests can check that the Network keeps drawing.
+      hooks.gridkitLose = () => page.gpu?.lose()
     }
-    hooks.gridkitLocate = (entity) =>
-      canvasView && loadedCase
-        ? canvasView.view.screenOf(
-            { data: loadedCase.data.name, ...entity },
-            { signal: canvasView.lifetime },
-          )
-        : null
-    // Simulates a GPU reset, so tests can check that the Network keeps drawing.
-    hooks.gridkitLose = () => page.gpu?.lose()
-    bridge.ready()
     return () => {
       closed = true
       lifetime.abort()

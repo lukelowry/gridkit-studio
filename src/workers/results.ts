@@ -1,7 +1,7 @@
 /** The worker's GridKit runs and results files. Several results ids may share one file, idle files
  *  stay cached, and committed stores outlive the worker. */
 
-import type { Case } from '../library/index.js'
+import type { Case } from '../model/case.js'
 import { stat } from '../platform/files.js'
 import { basename } from '../platform/path.js'
 import { defect, detail, failedWith, message, quiet } from '../protocol/errors.js'

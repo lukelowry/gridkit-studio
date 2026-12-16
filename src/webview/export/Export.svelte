@@ -120,7 +120,7 @@
   /** The playhead now, which moves while playing. */
   const now = () => advance(clock.state, performance.now() - clock.at).t
   onMount(() => {
-    const off = bridge.on((message) => {
+    const off = bridge.connect((message) => {
       if (message.kind === 'clock') {
         clock = { state: message.clock, at: performance.now() }
         return
@@ -141,13 +141,18 @@
       if (viewState.summary && choices.views.some((view) => !offered.includes(view)))
         choose({ views: choices.views.filter((view) => offered.includes(view)) })
     })
-    const hooks = window as Window & { gridkitExport?: () => unknown }
-    hooks.gridkitExport = () => ({ running: !!running, problem, job })
-    bridge.ready()
+    let removeHooks: (() => void) | undefined
+    if (__GRIDKIT_TEST__) {
+      const hooks = window as Window & { gridkitExport?: () => unknown }
+      hooks.gridkitExport = () => ({ running: !!running, problem, job })
+      removeHooks = () => {
+        delete hooks.gridkitExport
+      }
+    }
     return () => {
       running?.abort()
       off()
-      delete hooks.gridkitExport
+      removeHooks?.()
     }
   })
 </script>

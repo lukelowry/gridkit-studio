@@ -4,9 +4,9 @@ import { join } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
+import { catalog } from '../gridkit/definition.js'
 import { LABEL } from '../protocol/document.js'
 import { Case } from './case.js'
-import { catalog } from './gridkit/definition.js'
 import { diagnose } from './issues.js'
 
 describe('the cases in cases/', () => {

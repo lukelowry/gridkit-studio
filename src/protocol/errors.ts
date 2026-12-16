@@ -28,12 +28,6 @@ export interface SourceProblem {
   readonly target: { readonly kind: 'path'; readonly path: readonly [string, number] }
 }
 
-export interface SourceError extends Error {
-  readonly target?:
-    | SourceProblem['target']
-    | { readonly kind: 'row'; readonly entity: import('./document.js').Entity }
-}
-
 /** A serialized error, as it crosses from the responder back to the caller. */
 export interface Problem {
   readonly message: string

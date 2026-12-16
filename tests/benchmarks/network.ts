@@ -1,4 +1,4 @@
-/** Local interactive benchmark of the default 70k view. No solver or settings overrides. */
+/** Local benchmark of the 70k network and its solver with initial state. */
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -28,9 +28,16 @@ export async function run() {
   try {
     const output = join(process.env.GRIDKIT_TEST_OUTPUT!, 'bench')
     await mkdir(output, { recursive: true })
-    const start = performance.now()
-    const { network, uri } = await bench.openCase('cases/ACTIVSg70k/ACTIVSg70k.case.json')
-    const openMs = Math.round(performance.now() - start)
+    const uri = await bench.copyCase('cases/ACTIVSg70k/ACTIVSg70k.case.json')
+    const solver = await bench.writeSolver({ tmax: 1, events: [] }, uri)
+    // Time the same model with and without its state. Keep fixture copies out of the timings.
+    const firstFrame = async (file: vscode.Uri) => {
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors')
+      const start = performance.now()
+      const frame = await bench.open(file)
+      return { frame, ms: Math.round(performance.now() - start) }
+    }
+    const { frame: network, ms: openMs } = await firstFrame(uri)
     const session = bench.studio.get(uri.toString())!
     const summary = bench.studio.state(uri.toString()).summary!
     const metrics = summary.definition.drawing.metrics!
@@ -83,8 +90,16 @@ export async function run() {
     // Two 765 kV buses share this substation with ten lower-voltage buses.
     assert.equal(session.selection?.table, 'Bus')
     assert.ok([59828, 59838].includes(Number(session.selection?.id)))
+    // Switch back to the small fixture to release the large model before opening its solver.
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors')
+    await bench.open()
+    const { ms: solverOpenMs } = await firstFrame(solver)
+    const study = bench.studio.state(solver.toString()).summary!
+    assert.equal(study.counts.Bus, summary.counts.Bus)
+    assert.equal(study.warning, undefined)
     const report = {
       openMs,
+      solverOpenMs,
       pickMs,
       selected: session.selection,
       buses: summary.counts.Bus,

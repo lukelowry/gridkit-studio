@@ -78,7 +78,7 @@ suite('Sessions', () => {
 
   test('forgets cases deleted while it was closed, and keeps those that exist', async () => {
     const session = studio.get(studio.active!)!
-    session.setTable({})
+    session.setTable({ type: 'Bus' })
     const gone = savedKey(
       vscode.Uri.joinPath(folder(), `gone-${randomUUID()}.case.json`).toString(),
     )

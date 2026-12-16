@@ -32,20 +32,14 @@ import { setExportSetting } from './settings.js'
 
 /** The views driven by a clock, including an export, which plays at its own speed. */
 const CLOCKED: ReadonlySet<ViewKind> = new Set(['network', 'monitor', 'export'])
-const PANELS = ['case', 'monitor', 'export'] as const
+const PANELS = ['data', 'monitor', 'export'] as const
 
 /** A panel's description: the case name, then the panel's own details. */
 function describe(studio: Studio, kind: ViewKind, uri: string): string {
   const { summary, table, results } = studio.state(uri)
   const parts = [summary?.name ?? nameOf(uri)]
-  const type = summary && shownType(summary, table)
-  if (kind === 'case' && summary && type) {
-    parts.push(tableLabel(summary.definition, type))
-    const count = summary.counts[type]
-    const filtered = studio.get(uri)?.rows
-    if ((table?.filter || table?.equal) && count !== undefined && filtered !== undefined)
-      parts.push(`${filtered.toLocaleString()} of ${count.toLocaleString()}`)
-  }
+  const type = kind === 'data' && summary && shownType(summary, table)
+  if (summary && type) parts.push(tableLabel(summary.definition, type))
   // Never a run's outcome or progress: those belong to its notification.
   if (kind === 'monitor' && results) {
     if (results.solver) parts.push(basename(results.solver))
@@ -54,13 +48,13 @@ function describe(studio: Studio, kind: ViewKind, uri: string): string {
   return parts.join(', ')
 }
 
-/** Validates a Case panel table change; a part set to an invalid value is cleared. */
+/** Validates a Data panel table change; a part set to an invalid value is cleared. */
 function tableChange(change: unknown): Partial<TableState> {
   const given = (change && typeof change === 'object' ? change : {}) as Record<string, unknown>
   const kept: Partial<TableState> = {}
   const text = (value: unknown): value is string => typeof value === 'string'
+  if (given.section === 'model' || given.section === 'state') kept.section = given.section
   if (text(given.type)) kept.type = given.type
-  if ('filter' in given) kept.filter = text(given.filter) ? given.filter : undefined
   if ('equal' in given) {
     const equal = given.equal as TableState['equal']
     kept.equal =
@@ -357,11 +351,7 @@ class View {
         return
       }
       case 'table':
-        if (this.kind === 'case') session?.setTable(tableChange(message.change))
-        return
-      case 'rows':
-        if (this.kind === 'case' && Number.isSafeInteger(message.total) && message.total >= 0)
-          session?.setRows(message.total)
+        if (this.kind === 'data') session?.setTable(tableChange(message.change))
         return
       case 'export': {
         if (this.kind !== 'export') return
@@ -548,7 +538,7 @@ export function registerViews(studio: Studio) {
     }),
   ]
   for (const kind of PANELS) {
-    // An export keeps working while its panel is collapsed. The Case panel replaces the Monitor in
+    // An export keeps working while its panel is collapsed. The Data panel replaces the Monitor in
     // the bottom panel, so the Monitor is kept idle rather than destroyed.
     const hidden = kind === 'export' ? 'working' : kind === 'monitor' ? 'idle' : 'destroyed'
     subscriptions.push(

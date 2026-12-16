@@ -11,12 +11,12 @@ import { revisionOf, type Summary, type ViewAction, type ViewKind } from '../pro
 import { registerPlayback } from '../workspace/playback.js'
 import type { Session } from '../workspace/session.js'
 import type { Studio } from '../workspace/studio.js'
+import { registerData } from './data.js'
 import { registerDisplay } from './display.js'
 import { registerElements } from './elements.js'
 import { registerMonitor } from './monitor.js'
 import { noCase } from './report.js'
 import { registerRuns } from './runs.js'
-import { registerTable } from './table.js'
 
 /** What a command acts on. A context menu command acts on its menu's target; any other command
  *  acts on the selection. */
@@ -130,7 +130,7 @@ function commandsOf(studio: Studio) {
 export function registerCommands(studio: Studio) {
   const commands = commandsOf(studio)
   registerElements(commands)
-  registerTable(commands)
+  registerData(commands)
   registerMonitor(commands)
   registerPlayback(commands)
   registerDisplay(commands)

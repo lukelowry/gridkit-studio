@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 
 import { expect, it } from 'vitest'
 
-import { Case } from '../case.js'
+import { Case } from '../model/case.js'
 import { catalog } from './definition.js'
 import { overlay } from './overlay.js'
 import { partition } from './partition.js'
@@ -30,6 +30,12 @@ it.each([
     expect(Number.isFinite((table.read('state.Vm', 0, 1) as Float64Array)[0])).toBe(true)
     expect(base.version).not.toBe(kase.version)
     expect(() => base.columns().tables.get('Bus')!.read('partition.group', 0, 1)).toThrow()
+    const empty = await overlay(base, options, (file) =>
+      file.endsWith('state.json') ? Promise.resolve(new TextEncoder().encode('{}')) : read(file),
+    )
+    expect(
+      empty.kase.definition.tables.some((t) => t.fields.some((f) => f.name.startsWith('state.'))),
+    ).toBe(false)
     const broken = await overlay(base, options, (file) =>
       file.endsWith('partition.json')
         ? Promise.resolve(new TextEncoder().encode('{}'))

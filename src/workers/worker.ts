@@ -1,7 +1,8 @@
 /** The extension's worker. Results keep the case they were read against, even after it changes. */
 
-import { type Case, catalog } from '../library/index.js'
-import { caseRowsPage } from '../library/rows.js'
+import { catalog } from '../gridkit/definition.js'
+import { type Case } from '../model/case.js'
+import { caseRowsPage } from '../model/rows.js'
 import { onExit } from '../platform/host.js'
 import { workerData } from '../platform/worker.js'
 import { superseded } from '../protocol/errors.js'

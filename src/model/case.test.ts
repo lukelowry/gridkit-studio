@@ -2,10 +2,10 @@ import { readFile } from 'node:fs/promises'
 
 import { describe, expect, it } from 'vitest'
 
+import { type Catalog, catalog, catalogOf, definitionsOf } from '../gridkit/definition.js'
 import { type Entity, fieldDefinition, tableDefinition } from '../protocol/document.js'
 import { Case, versionOf } from './case.js'
 import { CHUNK_ROWS } from './columns.js'
-import { type Catalog, catalog, catalogOf, definitionsOf } from './gridkit/definition.js'
 import { diagnose } from './issues.js'
 import { sourceRange } from './places.js'
 

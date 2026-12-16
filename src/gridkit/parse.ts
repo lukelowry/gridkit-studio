@@ -1,8 +1,5 @@
 /** Indexes a case's JSON bytes once and decodes columns on demand, keeping unknown members. */
-import { text } from '../../platform/bytes.js'
-import type { SourceProblem } from '../../protocol/errors.js'
-import { problem } from '../../protocol/errors.js'
-import type { DecodeKind } from '../columns.js'
+import type { DecodeKind } from '../model/columns.js'
 import {
   type Builder,
   builder,
@@ -14,8 +11,11 @@ import {
   isId,
   NumericBuilder,
   type TextBuilder,
-} from '../columns.js'
-import { STEP_RECORDS, Turns } from '../turns.js'
+} from '../model/columns.js'
+import { STEP_RECORDS, Turns } from '../model/turns.js'
+import { text } from '../platform/bytes.js'
+import type { SourceProblem } from '../protocol/errors.js'
+import { problem } from '../protocol/errors.js'
 import {
   type ArrayName,
   BUS_CODE,

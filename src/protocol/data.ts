@@ -38,7 +38,6 @@ export interface TableRequest {
   readonly ids?: readonly Id[]
   readonly offset: number
   readonly limit: number
-  readonly search?: string
   readonly equal?: { readonly field: string; readonly value: string | number | boolean }
   readonly order?: { readonly field: string; readonly direction: 'ascending' | 'descending' }
 }

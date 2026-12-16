@@ -5,20 +5,20 @@ import { isSolverFile } from './ids.js'
 import { channelsOf, mappable, type Mappings, NUMERIC } from './mappings.js'
 import type { Monitor, Revision, Summary } from './messages.js'
 
-/** What a menu acts on: an element, one of its values, a Case panel column, a monitor, or the
+/** What a menu acts on: an element, one of its values, a Data panel column, a monitor, or the
  *  Monitor's list of them. */
 type Scope = 'element' | 'value' | 'column' | 'monitor' | 'monitors'
 
 /** What a menu was opened on; its commands act on exactly this. */
 export interface Target extends Revision {
-  origin: 'network' | 'case' | 'monitor'
+  origin: 'network' | 'data' | 'monitor'
   element?: Entity
   /** The field of a cell, column or monitor. */
   field?: Field
   monitor?: Monitor
 }
 
-/** What a menu's view shows besides the target: the Case panel's sort and filter, and the
+/** What a menu's view shows besides the target: the Data panel's sort and filter, and the
  *  monitors the Monitor shows and lists. */
 interface Shown {
   mappings?: Mappings
@@ -54,7 +54,7 @@ export function menuContext(
     ? 'monitor'
     : target.origin === 'monitor' && !target.element
       ? 'monitors'
-      : target.origin === 'case' && field
+      : target.origin === 'data' && field
         ? target.element
           ? 'value'
           : 'column'
@@ -76,7 +76,7 @@ export function menuContext(
     'gridkitStudio.mappable': mappable,
     'gridkitStudio.mapped': mapped,
     'gridkitStudio.sort': field && sort?.field === field.field ? sort.direction : '',
-    'gridkitStudio.caseFiltered': filtered,
+    'gridkitStudio.dataFiltered': filtered,
     'gridkitStudio.shown': shown,
     'gridkitStudio.split': shown && monitors.length > 1,
     // As the title bar's key of the same name: a monitor the Monitor lists but does not show.
@@ -85,7 +85,7 @@ export function menuContext(
 }
 
 /** The context key that carries a menu's target to its commands. */
-export const TARGET = 'gridkitStudio.target'
+const TARGET = 'gridkitStudio.target'
 
 export const targetOf = (value: unknown): Target | undefined =>
   value && typeof value === 'object' && TARGET in value

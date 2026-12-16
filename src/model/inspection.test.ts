@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { Case, catalog } from './index.js'
+import { catalog } from '../gridkit/definition.js'
+import { Case } from './case.js'
 import { networkSelectionOf } from './inspection.js'
 
 const signal = new AbortController().signal

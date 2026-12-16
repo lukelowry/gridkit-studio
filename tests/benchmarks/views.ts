@@ -189,7 +189,7 @@ export async function run() {
       console.log(`Benchmarking ${path}`)
       const size = `${buses} buses`
       let network!: Frame
-      let uri!: vscode.Uri
+      const uri = await bench.copyCase(path)
       const canaries = (timings[`machine ${size} > canary`] = [canary()])
 
       // ── Network ──
@@ -198,7 +198,7 @@ export async function run() {
       for (let i = 0; i < RUNS; i++) {
         await vscode.commands.executeCommand('workbench.action.closeAllEditors')
         const start = performance.now()
-        ;({ uri, network } = await bench.openCase(path))
+        network = await bench.open(uri)
         firstFrames.push(performance.now() - start)
         pageFirstFrames.push(
           await network.evaluate<number>(
@@ -291,21 +291,21 @@ export async function run() {
         },
       })
       await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(file))
-      await bench.studio.files.read(key)
+      await bench.studio.files.reload(key)
       await settle(() => !bench.studio.state(key).stale, path + ' reads as written')
 
-      // ── Case panel ──
+      // ── Data panel ──
       const counts = summary().counts
       const rows = (count: number) => `table[aria-rowcount="${count + 1}"]`
       // The panel's page is disposed when hidden, so each open loads it again.
       let table!: Frame
-      await time(`case ${size} > open`, RUNS, {
+      await time(`data ${size} > open`, RUNS, {
         ready: async () => {
           await vscode.commands.executeCommand('workbench.action.closePanel')
           await pause(300)
         },
-        act: () => vscode.commands.executeCommand('gridkitStudio.openCasePanel', uri),
-        done: async () => (table = await viewShowing('case', rows(counts.Bus!))),
+        act: () => vscode.commands.executeCommand('gridkitStudio.openDataPanel', uri),
+        done: async () => (table = await viewShowing('data', rows(counts.Bus!))),
       })
       // Switch between Bus and the next largest type.
       const [other] = Object.entries(counts)
@@ -313,17 +313,19 @@ export async function run() {
         .sort((a, b) => b[1] - a[1])
       const choose = (type: string) => bench.studio.get(key)!.setTable({ type })
       if (other)
-        await time(`case ${size} > change type`, 2 * RUNS, {
+        await time(`data ${size} > change type`, 2 * RUNS, {
           act: (i) => choose(i % 2 ? 'Bus' : other[0]),
           done: (i) =>
             table.locator(rows(i % 2 ? counts.Bus! : other[1])).waitFor({ timeout: 60_000 }),
         })
-      await time(`case ${size} > filter`, 2 * RUNS, {
+      await time(`data ${size} > filter`, 2 * RUNS, {
         act: (i) =>
-          bench.studio.get(key)!.setTable({ filter: i % 2 ? undefined : 'no name holds this' }),
+          bench.studio
+            .get(key)!
+            .setTable({ equal: i % 2 ? undefined : { field: 'params.kv', value: -1 } }),
         done: (i) => table.locator(rows(i % 2 ? counts.Bus! : 0)).waitFor({ timeout: 60_000 }),
       })
-      await time(`case ${size} > page`, 2 * RUNS, {
+      await time(`data ${size} > page`, 2 * RUNS, {
         ready: async (i) => {
           const from = table.locator(`.cell[data-row="${i % 2 ? counts.Bus! - 1 : 0}"]`).first()
           await from.focus()

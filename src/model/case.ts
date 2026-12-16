@@ -1,6 +1,32 @@
 /** A loaded case: its tables as column chunks, the columns views read, and the source bytes. */
 import { type Id, reference } from 'latkit'
 
+import {
+  type ArrayName,
+  CASE,
+  type Catalog,
+  definitionsOf,
+  type FieldPlan,
+  type Shape,
+  withFound,
+} from '../gridkit/definition.js'
+import {
+  ARRAYS,
+  BOOLEAN,
+  type FoundColumn,
+  type IndexedChunk,
+  jsonText,
+  type Layout,
+  type Member,
+  NUMBER,
+  type Parsed,
+  parseNumber,
+  Parser,
+  type Records,
+  type Repeat,
+  scan,
+  TEXT,
+} from '../gridkit/parse.js'
 import { text } from '../platform/bytes.js'
 import { sha256 } from '../platform/crypto.js'
 import type { CaseDefinition, Entity } from '../protocol/document.js'
@@ -22,32 +48,6 @@ import {
   valueAt,
 } from './columns.js'
 import type { CaseColumns, CaseTable } from './document.js'
-import {
-  type ArrayName,
-  CASE,
-  type Catalog,
-  definitionsOf,
-  type FieldPlan,
-  type Shape,
-  withFound,
-} from './gridkit/definition.js'
-import {
-  ARRAYS,
-  BOOLEAN,
-  type FoundColumn,
-  type IndexedChunk,
-  jsonText,
-  type Layout,
-  type Member,
-  NUMBER,
-  type Parsed,
-  parseNumber,
-  Parser,
-  type Records,
-  type Repeat,
-  scan,
-  TEXT,
-} from './gridkit/parse.js'
 import { charsAt } from './offsets.js'
 import { STEP_RECORDS, Turns } from './turns.js'
 
@@ -454,9 +454,11 @@ const nativeIds = new WeakMap<Column, readonly Id[]>()
 function identities(table: Table): readonly Id[] {
   let ids = nativeIds.get(table.ids)
   if (!ids) {
-    ids = table.ids.chunks.flatMap((chunk) =>
-      Array.from({ length: chunk.length }, (_, at) => chunk[at] as Id),
-    )
+    const values = new Array<Id>(table.records.length)
+    let row = 0
+    for (const chunk of table.ids.chunks)
+      for (let i = 0; i < chunk.length; i++) values[row++] = chunk[i] as Id
+    ids = values
     nativeIds.set(table.ids, ids)
   }
   return ids

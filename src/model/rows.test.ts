@@ -3,12 +3,12 @@ import { createRequire } from 'node:module'
 import { Data, reference } from 'latkit'
 import { beforeAll, expect, it } from 'vitest'
 
+import { catalog } from '../gridkit/definition.js'
 import { rowsOf } from '../protocol/cells.js'
 import { type CaseRowsCursor, type FieldSelection, PAGE_BYTES } from '../protocol/data.js'
 import { loadNative } from '../workers/native.js'
 import { Case } from './case.js'
 import type { CaseColumns } from './document.js'
-import { catalog } from './gridkit/definition.js'
 import { CaseQueries, caseRowsPage } from './rows.js'
 
 const signal = AbortSignal.any([])
@@ -83,7 +83,13 @@ it('projects reference identities before fields and queries lazily', async () =>
   const queries = new CaseQueries(document)
   try {
     const page = await queries.page(
-      { table: 'Bus', fields: ['v'], offset: 0, limit: 1, search: 'North' },
+      {
+        table: 'Bus',
+        fields: ['v'],
+        offset: 0,
+        limit: 1,
+        equal: { field: '@studio.label', value: 'North' },
+      },
       signal,
     )
     expect(page.total).toBe(1)
@@ -147,7 +153,9 @@ it('orders a text column itself, since a query sorts only numbers', async () => 
     expect(second.ids).toEqual([4, 5])
     expect(second.total).toBe(5)
     // The filter, the rows asked for and an anchor all follow that order.
-    expect((await page({ order: descending, search: 'us 1' })).ids).toEqual([5, 1])
+    expect(
+      (await page({ order: descending, equal: { field: 'name', value: 'bus 10' } })).ids,
+    ).toEqual([5, 1])
     expect((await page({ order: ascending, ids: [1, 2] })).ids).toEqual([2, 1])
     expect(await page({ order: ascending, anchor: 1 })).toMatchObject({ anchored: true, offset: 0 })
     // A number column is still sorted by the query.
@@ -247,7 +255,7 @@ it('shows an anchored page among the rows its request keeps, in its order', asyn
       fields: ['v'],
       offset: 3,
       limit: 30,
-      search: 'odd',
+      equal: { field: '@studio.label', value: 'odd' },
       order: { field: 'v', direction: 'ascending' },
     } as const
     // Odd rows, highest id first, with the anchor a few rows down the page.

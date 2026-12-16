@@ -42,11 +42,9 @@
   "extensionKind": [
     "workspace"
   ],
-  "activationEvents": [
-    "onStartupFinished"
-  ],
   "scripts": {
     "build": "pnpm typecheck && node esbuild.mjs",
+    "build:test": "pnpm typecheck && node esbuild.mjs --test",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.webview.json --noEmit && tsc -p tsconfig.tests.json --noEmit && svelte-check --tsconfig tsconfig.webview.json",
     "quality": "pnpm format:check && pnpm lint && pnpm settings:check && pnpm typecheck && pnpm test",
@@ -61,12 +59,13 @@
     "test:host": "pnpm build && node tests/launch.mjs",
     "test:trust": "pnpm build && node tests/launch.mjs --untrusted tests/host/trust.ts",
     "test:package": "node tests/package.mjs",
-    "test:e2e": "pnpm build && node tests/launch.mjs tests/e2e/index.ts",
-    "bench": "pnpm build && node tests/launch.mjs tests/benchmarks/views.ts",
-    "bench:network": "pnpm build && node tests/launch.mjs tests/benchmarks/network.ts",
-    "bench:scrub": "pnpm build && node tests/launch.mjs tests/benchmarks/scrub.ts",
+    "test:e2e:package": "node tests/package.mjs tests/e2e/packaged.ts",
+    "test:e2e": "pnpm build:test && node tests/launch.mjs tests/e2e/index.ts",
+    "bench": "pnpm build:test && node tests/launch.mjs tests/benchmarks/views.ts",
+    "bench:network": "pnpm build:test && node tests/launch.mjs tests/benchmarks/network.ts",
+    "bench:scrub": "pnpm build:test && node tests/launch.mjs tests/benchmarks/scrub.ts",
     "bench:compare": "node tests/benchmarks/compare.mjs output/bench/base.json output/bench/head.json",
-    "screenshots": "pnpm build && node tests/launch.mjs tests/e2e/screenshots.ts",
+    "screenshots": "pnpm build:test && node tests/launch.mjs tests/e2e/screenshots.ts",
     "package": "vsce package --no-dependencies --out dist/",
     "vscode:prepublish": "node esbuild.mjs",
     "test:web": "pnpm build && node tests/browser.mjs"
@@ -87,7 +86,7 @@
     "@vitest/coverage-v8": "5.0.3",
     "@vscode/test-electron": "3.1.0",
     "@vscode/test-web": "^0.0.81",
-    "@vscode/vsce": "4.0.0",
+    "@vscode/vsce": "4.1.1",
     "esbuild": "^0.28.2",
     "esbuild-svelte": "^0.9.5",
     "eslint": "^10.12.0",
@@ -97,7 +96,7 @@
     "pngjs": "7.0.0",
     "prettier": "3.9.9",
     "prettier-plugin-svelte": "^4.1.1",
-    "svelte": "^5.57.1",
+    "svelte": "^5.61.1",
     "svelte-check": "^4.7.6",
     "svelte-eslint-parser": "^1.8.1",
     "typescript": "^6.0.3",
@@ -141,14 +140,14 @@
         "icon": "$(globe)"
       },
       {
-        "command": "gridkitStudio.openCasePanel",
-        "title": "Open Case Panel",
+        "command": "gridkitStudio.openDataPanel",
+        "title": "Open Data Panel",
         "category": "GridKit Studio",
         "icon": "$(table)"
       },
       {
-        "command": "gridkitStudio.revealInCasePanel",
-        "title": "Reveal in Case Panel",
+        "command": "gridkitStudio.revealInDataPanel",
+        "title": "Reveal in Data Panel",
         "category": "GridKit Studio",
         "icon": "$(table)"
       },
@@ -156,7 +155,8 @@
         "command": "gridkitStudio.openMonitor",
         "title": "Open Monitor",
         "category": "GridKit Studio",
-        "icon": "$(graph-line)"
+        "icon": "$(graph-line)",
+        "enablement": "gridkitStudio.hasSamples"
       },
       {
         "command": "gridkitStudio.revealInMonitor",
@@ -351,14 +351,8 @@
         "enablement": "gridkitStudio.hasSamples"
       },
       {
-        "command": "gridkitStudio.chooseType",
-        "title": "Choose Type…",
-        "category": "GridKit Studio",
-        "icon": "$(symbol-class)"
-      },
-      {
-        "command": "gridkitStudio.filterRows",
-        "title": "Filter Rows…",
+        "command": "gridkitStudio.chooseElementType",
+        "title": "Filter by Element Type…",
         "category": "GridKit Studio",
         "icon": "$(filter)"
       },
@@ -450,7 +444,8 @@
         "command": "gridkitStudio.exportVideo",
         "title": "Export Video…",
         "category": "GridKit Studio",
-        "icon": "$(device-camera-video)"
+        "icon": "$(device-camera-video)",
+        "enablement": "gridkitStudio.hasSamples"
       },
       {
         "command": "gridkitStudio.exportImage",
@@ -539,47 +534,27 @@
         {
           "command": "gridkitStudio.showJson",
           "when": "activeCustomEditorId == gridkitStudio.network",
-          "group": "navigation@4"
-        },
-        {
-          "command": "gridkitStudio.openCasePanel",
-          "when": "activeCustomEditorId == gridkitStudio.network",
-          "group": "1_view@1"
-        },
-        {
-          "command": "gridkitStudio.openMonitor",
-          "when": "activeCustomEditorId == gridkitStudio.network",
-          "group": "1_view@2"
-        },
-        {
-          "command": "gridkitStudio.exportVideo",
-          "when": "activeCustomEditorId == gridkitStudio.network",
-          "group": "1_view@3"
-        },
-        {
-          "command": "gridkitStudio.exportImage",
-          "when": "activeCustomEditorId == gridkitStudio.network",
-          "group": "1_view@4"
+          "group": "navigation@3"
         },
         {
           "command": "gridkitStudio.reloadView",
           "when": "activeCustomEditorId == gridkitStudio.network",
-          "group": "3_view@1"
+          "group": "1_view@1"
         },
         {
           "command": "gridkitStudio.networkSettings",
           "when": "activeCustomEditorId == gridkitStudio.network",
-          "group": "3_view@2"
+          "group": "1_view@2"
         },
         {
           "command": "gridkitStudio.scales",
           "when": "activeCustomEditorId == gridkitStudio.network",
-          "group": "navigation@2"
+          "group": "navigation@1"
         },
         {
           "command": "gridkitStudio.mappings",
           "when": "activeCustomEditorId == gridkitStudio.network",
-          "group": "navigation@3"
+          "group": "navigation@2"
         }
       ],
       "explorer/context": [
@@ -594,8 +569,8 @@
           "group": "gridkit@0"
         },
         {
-          "command": "gridkitStudio.openCasePanel",
-          "when": "resourceFilename =~ /\\.case\\.json$/i",
+          "command": "gridkitStudio.openDataPanel",
+          "when": "resourceFilename =~ /\\.(case|solver)\\.json$/i",
           "group": "gridkit@1"
         }
       ],
@@ -611,8 +586,8 @@
           "group": "gridkit@0"
         },
         {
-          "command": "gridkitStudio.openCasePanel",
-          "when": "resourceFilename =~ /\\.case\\.json$/i",
+          "command": "gridkitStudio.openDataPanel",
+          "when": "resourceFilename =~ /\\.(case|solver)\\.json$/i",
           "group": "gridkit@1"
         }
       ],
@@ -625,33 +600,28 @@
       ],
       "view/title": [
         {
-          "command": "gridkitStudio.chooseType",
-          "when": "view == gridkitStudio.case && gridkitStudio.caseReady",
+          "command": "gridkitStudio.chooseElementType",
+          "when": "view == gridkitStudio.data && gridkitStudio.caseReady",
           "group": "navigation@1"
         },
         {
-          "command": "gridkitStudio.filterRows",
-          "when": "view == gridkitStudio.case && gridkitStudio.caseReady",
+          "command": "gridkitStudio.clearFilter",
+          "when": "view == gridkitStudio.data && gridkitStudio.dataFiltered",
           "group": "navigation@2"
         },
         {
-          "command": "gridkitStudio.clearFilter",
-          "when": "view == gridkitStudio.case && gridkitStudio.caseFiltered",
+          "command": "gridkitStudio.chooseColumns",
+          "when": "view == gridkitStudio.data && gridkitStudio.caseReady",
           "group": "navigation@3"
         },
         {
-          "command": "gridkitStudio.chooseColumns",
-          "when": "view == gridkitStudio.case && gridkitStudio.caseReady",
-          "group": "navigation@4"
-        },
-        {
           "command": "gridkitStudio.resetColumns",
-          "when": "view == gridkitStudio.case && gridkitStudio.caseReady",
+          "when": "view == gridkitStudio.data && gridkitStudio.caseReady",
           "group": "1_columns@1"
         },
         {
           "command": "gridkitStudio.showJson",
-          "when": "view == gridkitStudio.case && gridkitStudio.hasCase",
+          "when": "view == gridkitStudio.data && gridkitStudio.hasCase",
           "group": "2_source@1"
         },
         {
@@ -727,8 +697,8 @@
           "group": "navigation@2"
         },
         {
-          "command": "gridkitStudio.revealInCasePanel",
-          "when": "gridkitStudio.element && gridkitStudio.origin != case",
+          "command": "gridkitStudio.revealInDataPanel",
+          "when": "gridkitStudio.element && gridkitStudio.origin != data",
           "group": "navigation@3"
         },
         {
@@ -758,7 +728,7 @@
         },
         {
           "command": "gridkitStudio.clearFilter",
-          "when": "gridkitStudio.origin == case && gridkitStudio.caseFiltered",
+          "when": "gridkitStudio.origin == data && gridkitStudio.dataFiltered",
           "group": "2_view@5"
         },
         {
@@ -835,6 +805,11 @@
           "command": "gridkitStudio.runSimulation",
           "when": "webviewId == gridkitStudio.network && gridkitStudio.solverDocument",
           "group": "1_run@1"
+        },
+        {
+          "command": "gridkitStudio.exportImage",
+          "when": "webviewId == gridkitStudio.network && !gridkitStudio.element",
+          "group": "3_export@1"
         }
       ],
       "commandPalette": [
@@ -847,16 +822,16 @@
           "when": "false"
         },
         {
-          "command": "gridkitStudio.openCasePanel",
+          "command": "gridkitStudio.openDataPanel",
           "when": "gridkitStudio.hasCase"
         },
         {
-          "command": "gridkitStudio.revealInCasePanel",
+          "command": "gridkitStudio.revealInDataPanel",
           "when": "false"
         },
         {
           "command": "gridkitStudio.openMonitor",
-          "when": "gridkitStudio.hasCase"
+          "when": "gridkitStudio.hasSamples"
         },
         {
           "command": "gridkitStudio.revealInMonitor",
@@ -971,11 +946,7 @@
           "when": "gridkitStudio.hasSamples"
         },
         {
-          "command": "gridkitStudio.chooseType",
-          "when": "gridkitStudio.hasCase"
-        },
-        {
-          "command": "gridkitStudio.filterRows",
+          "command": "gridkitStudio.chooseElementType",
           "when": "gridkitStudio.hasCase"
         },
         {
@@ -1004,7 +975,7 @@
         },
         {
           "command": "gridkitStudio.clearFilter",
-          "when": "gridkitStudio.caseFiltered"
+          "when": "gridkitStudio.dataFiltered"
         },
         {
           "command": "gridkitStudio.hideColumn",
@@ -1024,7 +995,7 @@
         },
         {
           "command": "gridkitStudio.exportVideo",
-          "when": "gridkitStudio.hasCase"
+          "when": "gridkitStudio.hasSamples"
         },
         {
           "command": "gridkitStudio.exportImage",
@@ -1073,8 +1044,8 @@
       ],
       "panel": [
         {
-          "id": "gridkitStudio-case",
-          "title": "Case",
+          "id": "gridkitStudio-data",
+          "title": "Data",
           "icon": "assets/gridkit.svg"
         },
         {
@@ -1092,10 +1063,10 @@
           "type": "webview"
         }
       ],
-      "gridkitStudio-case": [
+      "gridkitStudio-data": [
         {
-          "id": "gridkitStudio.case",
-          "name": "Case",
+          "id": "gridkitStudio.data",
+          "name": "Data",
           "type": "webview"
         }
       ],
@@ -1649,7 +1620,7 @@
           {
             "id": "open",
             "title": "Open a case",
-            "description": "[Open Case](command:gridkitStudio.openCase). The Network opens as an editor. Case and Monitor are in the bottom panel.",
+            "description": "[Open Case](command:gridkitStudio.openCase). The Network opens as an editor. Data and Monitor are in the bottom panel.",
             "media": {
               "markdown": "assets/walkthrough.md"
             },
@@ -1660,7 +1631,7 @@
           {
             "id": "inspect",
             "title": "Inspect",
-            "description": "Select an element in the Network or the Case panel, and it is selected in the other views too.",
+            "description": "Select an element in the Network to find it in Data. Model shows connections and parameters. State shows initial values from the solver’s state file.",
             "media": {
               "markdown": "assets/walkthrough.md"
             },
@@ -1671,7 +1642,7 @@
           {
             "id": "simulate",
             "title": "Simulate and plot",
-            "description": "Right-click a .solver.json and choose Run DynamicSimulation. The Monitor lists recorded signals once samples are available.\n[Open Monitor](command:gridkitStudio.openMonitor)",
+            "description": "Right-click a .solver.json and choose Run DynamicSimulation. The Monitor lists recorded signals once samples are available.",
             "media": {
               "markdown": "assets/walkthrough.md"
             },

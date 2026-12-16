@@ -1,7 +1,7 @@
 /** Results stay on disk. Requests read bounded windows by recorded time. */
 import type { Id } from 'latkit'
 
-import type { Case } from '../../library/case.js'
+import type { Case } from '../../model/case.js'
 import { chunks } from '../../platform/bytes.js'
 import { randomUUID } from '../../platform/crypto.js'
 import { type FileHandle, mkdir, open, rename, rm } from '../../platform/files.js'

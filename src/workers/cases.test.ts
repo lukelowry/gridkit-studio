@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises'
+import { unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -46,6 +46,45 @@ describe("the worker's case files", () => {
       expect(rows.fields.name).toEqual(['one'])
       expect(await rig.call('validate', revision)).toEqual([])
       await expect(rig.call('validate', { ...revision, version: 2 })).rejects.toThrow(/changed/)
+    } finally {
+      await rig.stop()
+    }
+  })
+
+  it('updates only the solver when a state file changes or disappears', async () => {
+    const rig = await rigged()
+    try {
+      await rig.write('{"buses":[{"number":1}]}')
+      const path = join(rig.scratch, 'test.state.json')
+      const uri = pathToFileURL(join(rig.scratch, 'test.solver.json')).href
+      const study = {
+        model: rig.uri,
+        inputs: { state_file: pathToFileURL(path).href },
+        format: 'csv',
+        layout: 'wide',
+        tmax: 1,
+        text: '{}',
+      } as const
+      const plain = await rig.call('read', { uri: rig.uri, version: 1 })
+      const read = (version: number) => rig.call('read', { uri, version, study })
+      const voltage = async (version: number) => {
+        const page = await rig.call('page', {
+          revision: { uri, version },
+          request: { ...request, fields: ['state.Vr'] },
+        })
+        return page.fields['state.Vr']
+      }
+      expect((await read(2)).warning).toContain('state_file')
+      await writeFile(path, '{"buses":{"1":{"Vr":1,"Vi":0}}}')
+      expect((await read(3)).warning).toBeUndefined()
+      expect(await voltage(3)).toEqual(Float64Array.of(1))
+      expect((await read(4)).version).toBe(3)
+      await writeFile(path, '{"buses":{"1":{"Vr":0.9,"Vi":0}}}')
+      expect((await read(5)).version).toBe(5)
+      expect(await voltage(5)).toEqual(Float64Array.of(0.9))
+      await unlink(path)
+      expect((await read(6)).warning).toContain('state_file')
+      expect(await rig.call('read', { uri: rig.uri, version: 7 })).toEqual(plain)
     } finally {
       await rig.stop()
     }

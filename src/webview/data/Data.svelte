@@ -1,4 +1,4 @@
-<!-- The Case panel: one element type's rows and field columns, virtually scrolled. -->
+<!-- The Data panel: one element type's rows and field columns, virtually scrolled. -->
 <script lang="ts">
   import type { Id } from 'latkit'
   import { onMount, tick } from 'svelte'
@@ -6,6 +6,7 @@
   import {
     cellText,
     changedTable,
+    dataTypes,
     emptyText,
     grown,
     rowsOf,
@@ -49,20 +50,19 @@
   /** The session's table with local changes applied immediately; the session accepts them as is. */
   let table = $state.raw<TableState>({})
   let sessionTable: TableState | undefined
+  const section = $derived(table.section ?? 'model')
+  const states = $derived(summary ? dataTypes(summary, 'state') : [])
   const type = $derived(summary ? (shownType(summary, table) ?? '') : '')
   const fields = $derived(summary && type ? shownColumns(summary, table, type) : [])
-  const filter = $derived(table.filter ?? '')
   const equal = $derived(table.equal)
   const order = $derived(table.order)
   let offset = 0
   let requestNumber = $state(0)
-  let lastFilter = ''
   function requestPage(next: number) {
     offset = next
     requestNumber++
   }
   let total = $state(0)
-  let reportedTotal: number | undefined
   let viewport = $state(0)
   /** Rows per page: those visible plus a scroll margin, at least 100. */
   const limit = $derived(Math.max(100, Math.ceil(viewport / ROW_HEIGHT) + 40))
@@ -72,7 +72,7 @@
   /** The widest each column has measured, by type and field. A column takes the width of the rows
    *  rendered, so without a floor it would resize as other rows scroll into view. */
   let widths = $state.raw<Readonly<Record<string, number>>>({})
-  const widthKey = (field = '') => JSON.stringify([type, field])
+  const widthKey = (field = '') => JSON.stringify([section, type, field])
   const widthOf = (field?: string) => {
     const width = widths[widthKey(field)]
     return width ? width + 'px' : null
@@ -85,7 +85,7 @@
   let revealing: Id | undefined
   /** The element last selected in this panel, which is already in view. */
   let selectedHere: string | undefined
-  let lastQuery: { type: string; key: string } | undefined
+  let lastQuery: { section: string; type: string; key: string } | undefined
   const definitions = $derived<Readonly<Record<string, FieldDefinition>>>(
     Object.fromEntries(
       (summary ? (tableDefinition(summary.definition, type)?.fields ?? []) : []).map((field) => [
@@ -108,7 +108,7 @@
   const corner = $derived.by(() => {
     if (!summary || !type) return ''
     const count = (summary.counts[type] ?? 0).toLocaleString()
-    return `${typeLabel} (${filter || equal ? `${total.toLocaleString()} of ${count}` : count})`
+    return `${typeLabel} (${equal ? `${total.toLocaleString()} of ${count}` : count})`
   })
   const empty = $derived(
     emptyText({
@@ -118,7 +118,7 @@
       rows: total,
       loading,
       answered,
-      filtered: !!(filter || equal),
+      filtered: !!equal,
     }),
   )
   const mapped = $derived(
@@ -145,7 +145,7 @@
             {
               uri: summary.uri,
               version: summary.version,
-              origin: 'case',
+              origin: 'data',
               ...(field && { field: { table: type, field } }),
               ...(id !== null && { element: { table: type, id } }),
             },
@@ -153,7 +153,7 @@
               mappings: viewState.mappings,
               listed: viewState.monitors,
               sort: order,
-              filtered: !!(filter || equal),
+              filtered: !!equal,
             },
           ),
         )
@@ -220,14 +220,13 @@
         offset,
         anchor: anchorId,
         limit,
-        ...(filter ? { search: filter } : {}),
         ...(equal ? { equal } : {}),
         ...(order ? { order } : {}),
       }
       const result = await bridge.request('page', { revision, request: query }, request.signal)
       if (generation !== current || request.signal.aborted) return
-      if (anchorId !== undefined && !result.anchored && (filter || equal)) {
-        change({ filter: undefined, equal: undefined })
+      if (anchorId !== undefined && !result.anchored && equal) {
+        change({ equal: undefined })
         return
       }
       offset = result.offset
@@ -235,8 +234,6 @@
       page = { offset: result.offset, rows: rowsOf(result) }
       total = result.total
       answered = true
-      // The view's title shows the filtered row count.
-      if (total !== reportedTotal) bridge.send({ kind: 'rows', total: (reportedTotal = total) })
       await tick()
       if (generation !== current || request.signal.aborted) return
       measure()
@@ -261,7 +258,7 @@
   /** Keeps each column at least as wide as it has been. */
   function measure() {
     const measured: Record<string, number> = {}
-    for (const header of scroll?.querySelectorAll<HTMLElement>('thead th:not(.case__fill)') ?? [])
+    for (const header of scroll?.querySelectorAll<HTMLElement>('thead th:not(.data__fill)') ?? [])
       measured[widthKey(header.dataset.field)] = Math.ceil(header.getBoundingClientRect().width)
     widths = grown(widths, measured)
   }
@@ -273,30 +270,28 @@
     void requestNumber
     void limit
     void fields
-    void filter
     void equal
     void order
-    const typing = filter !== lastFilter && filter !== '' && revealing === undefined
-    lastFilter = filter
-    const run = () => void load()
-    const timer = typing ? setTimeout(run, 60) : undefined
-    const frame = typing ? undefined : requestAnimationFrame(run)
+    const frame = requestAnimationFrame(() => void load())
     return () => {
-      clearTimeout(timer)
-      if (frame !== undefined) cancelAnimationFrame(frame)
+      cancelAnimationFrame(frame)
       controller?.abort()
     }
   })
   // A new type, filter or order reloads from the top; a new type also clears the old rows at once.
   $effect.pre(() => {
-    const key = JSON.stringify([type, filter, equal, order])
+    const key = JSON.stringify([section, type, equal, order])
     if (lastQuery?.key === key) return
     if (lastQuery) {
-      if (lastQuery.type !== type) page = { offset: 0, rows: [] }
+      if (lastQuery.type !== type || lastQuery.section !== section) {
+        page = { offset: 0, rows: [] }
+        pendingFocus = undefined
+        if (scroll) scroll.scrollLeft = 0
+      }
       offset = 0
       if (scroll) scroll.scrollTop = 0
     }
-    lastQuery = { type, key }
+    lastQuery = { section, type, key }
   })
   function sort(field: string) {
     change({
@@ -327,11 +322,14 @@
       void tick().then(scrollToSelected)
       return
     }
-    if (entity.table !== type) change({ type: entity.table })
+    if (entity.table !== type) {
+      const supported = section === 'model' || states.some((choice) => choice.name === entity.table)
+      change({ type: entity.table, section: supported ? section : 'model' })
+    }
     requestPage(0)
   }
   onMount(() => {
-    const stop = bridge.on((message) => {
+    const stop = bridge.connect((message) => {
       if (message.kind === 'state') {
         const otherCase = message.state.uri !== viewState.uri
         // The selection already in view; none for a case not yet loaded.
@@ -371,7 +369,6 @@
     })
     // Capture phase, so the context is set before VS Code reads it.
     window.addEventListener('contextmenu', contextmenu, true)
-    bridge.ready()
     return () => {
       stop()
       window.removeEventListener('contextmenu', contextmenu, true)
@@ -380,9 +377,24 @@
   })
 </script>
 
-<main class="case">
+<main class="data">
+  {#if summary && type}
+    <div class="data__controls" role="group" aria-label="Data source">
+      <button aria-pressed={section === 'model'} onclick={() => change({ section: 'model' })}>
+        Model
+      </button>
+      <button
+        aria-pressed={section === 'state'}
+        disabled={!states.length}
+        title={states.length ? 'Initial state' : 'Open a solver with a state file'}
+        onclick={() => change({ section: 'state' })}
+      >
+        State
+      </button>
+    </div>
+  {/if}
   <div
-    class="case__scroll"
+    class="data__scroll"
     bind:this={scroll}
     bind:clientHeight={viewport}
     onscroll={() => {
@@ -390,12 +402,15 @@
       if (revealing === undefined && Math.abs(next - offset) >= 10) requestPage(next)
     }}
   >
-    <table aria-label={type + ' fields'} aria-rowcount={total + 1}>
+    <table
+      aria-label={(section === 'state' ? 'State' : 'Model') + ' ' + type + ' fields'}
+      aria-rowcount={total + 1}
+    >
       <thead>
         <tr>
           <th
             scope="col"
-            class="case__corner"
+            class="data__corner"
             style:min-width={widthOf()}
             title={identity && `${typeLabel} ${identity}`}
           >
@@ -413,13 +428,13 @@
                 {headers.get(
                   field,
                 )}{#if unit && leaf(field).toLowerCase() !== unit.toLowerCase()}<span
-                    class="case__unit"
+                    class="data__unit"
                   >
                     [{unit}]
-                  </span>{/if}{#if mapped.has(field)}<span class="case__mapped">
+                  </span>{/if}{#if mapped.has(field)}<span class="data__mapped">
                     {mapped.get(field)}
                   </span>{/if}{#if order?.field === field}<span
-                    class="case__sort"
+                    class="data__sort"
                     aria-hidden="true"
                   >
                     {order.direction === 'ascending' ? '↑' : '↓'}
@@ -427,7 +442,7 @@
               </button>
             </th>
           {/each}
-          <th class="case__fill" aria-hidden="true"></th>
+          <th class="data__fill" aria-hidden="true"></th>
         </tr>
       </thead>
       <tbody>
@@ -469,7 +484,7 @@
                 </button>
               </td>
             {/each}
-            <td class="case__fill" aria-hidden="true"></td>
+            <td class="data__fill" aria-hidden="true"></td>
           </tr>
         {/each}
         {#if total > page.offset + page.rows.length}<tr aria-hidden="true">
@@ -488,14 +503,39 @@
 </main>
 
 <style>
-  .case {
+  .data {
     display: flex;
     flex-direction: column;
     block-size: 100%;
   }
+  .data__controls {
+    display: flex;
+    align-items: center;
+    padding: var(--spacing-xs) var(--spacing-sm);
+    border-bottom: 1px solid var(--color-border);
+    font-size: var(--text-sm);
+  }
+  .data__controls button {
+    padding: var(--spacing-xs) var(--spacing-sm);
+    color: var(--color-text-2);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+  .data__controls button:hover:enabled {
+    background: var(--color-row-hover);
+  }
+  .data__controls button[aria-pressed='true'] {
+    background: var(--vscode-inputOption-activeBackground);
+    color: var(--vscode-inputOption-activeForeground);
+    box-shadow: inset 0 0 0 1px var(--vscode-inputOption-activeBorder);
+  }
+  .data__controls button:disabled {
+    color: var(--vscode-disabledForeground);
+    cursor: default;
+  }
   /* The spacers resize as pages load; scroll anchoring would shift the position and load another
      page. */
-  .case__scroll {
+  .data__scroll {
     flex: 1;
     min-height: 0;
     overflow: auto;
@@ -529,18 +569,18 @@
     color: var(--color-text-2);
     font-weight: 600;
   }
-  .case__unit,
-  .case__mapped {
+  .data__unit,
+  .data__mapped {
     margin-inline-start: var(--spacing-xs);
     font-weight: normal;
   }
-  .case__unit {
+  .data__unit {
     color: var(--color-text-2);
   }
-  .case__mapped {
+  .data__mapped {
     color: var(--color-primary-text);
   }
-  .case__sort {
+  .data__sort {
     margin-inline-start: var(--spacing-2xs);
     color: var(--color-text-1);
   }
@@ -563,7 +603,7 @@
   tbody tr.selected > * {
     background: var(--color-selected);
   }
-  .case:focus-within tbody tr.selected > * {
+  .data:focus-within tbody tr.selected > * {
     background: var(--vscode-list-activeSelectionBackground, var(--color-selected));
     color: var(--vscode-list-activeSelectionForeground, inherit);
   }
@@ -575,18 +615,18 @@
     padding: 0;
     border: 0;
   }
-  .case__fill {
+  .data__fill {
     width: 100%;
     padding: 0;
   }
   tbody th,
-  .case__corner {
+  .data__corner {
     position: sticky;
     left: 0;
     border-right: 1px solid var(--color-border);
     background: var(--color-surface-1);
   }
-  .case__corner {
+  .data__corner {
     z-index: 2;
   }
   .numeric .cell {

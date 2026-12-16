@@ -1,16 +1,16 @@
 /** GridKit catalog semantics and decoding rules, independent of how datasets are stored. */
 import { z } from 'zod'
 
-import manifest from '../../../vendor/engine/component-manifest.json'
+import manifest from '../../vendor/engine/component-manifest.json'
+import type { DecodeKind } from '../model/columns.js'
 import {
   type CaseDefinition,
   type FieldDefinition,
   LABEL,
   NETWORK_POSITION,
   type TableDefinition,
-} from '../../protocol/document.js'
-import { problem } from '../../protocol/errors.js'
-import type { DecodeKind } from '../columns.js'
+} from '../protocol/document.js'
+import { problem } from '../protocol/errors.js'
 
 export type ArrayName = 'buses' | 'signals' | 'devices'
 export const SIGNAL = 'Signal'

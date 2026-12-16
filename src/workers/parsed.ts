@@ -1,10 +1,10 @@
 /** Reads case files from disk and builds the summary the extension receives. */
 
-import { Case } from '../library/case.js'
-import { drawingOf } from '../library/drawing.js'
-import type { Catalog } from '../library/gridkit/definition.js'
-import { recordingOf } from '../library/gridkit/recording.js'
-import { rangeIn, type Span } from '../library/offsets.js'
+import type { Catalog } from '../gridkit/definition.js'
+import { recordingOf } from '../gridkit/recording.js'
+import { Case } from '../model/case.js'
+import { drawingOf } from '../model/drawing.js'
+import { rangeIn, type Span } from '../model/offsets.js'
 import { readFile } from '../platform/files.js'
 import { fileURLToPath, nameOf } from '../platform/path.js'
 import { type Revision, revisionOf, type Summary } from '../protocol/messages.js'
@@ -46,23 +46,39 @@ function withRanges(file: Uint8Array, error: unknown): unknown {
   })
 }
 
+// Solvers share the model's topology and monitor declarations. State and partition
+// fields belong to the individual summary, never to this cache.
+type ModelInfo = Pick<Summary, 'identities' | 'counts' | 'recording'> & {
+  drawing: Summary['definition']['drawing']
+}
+const modelInfo = new WeakMap<Case['tables'], ModelInfo>()
+
 /** Issues come separately, from validation. */
 export async function summarize(
   kase: Case,
   revision: Revision,
   signal?: AbortSignal,
 ): Promise<Summary> {
+  let info = modelInfo.get(kase.tables)
+  if (!info) {
+    info = {
+      drawing: drawingOf(kase.columns()),
+      identities: Object.fromEntries(
+        [...kase.tables].map(([type, { shape }]) => [type, shape.identity.name]),
+      ),
+      counts: Object.fromEntries(
+        [...kase.tables].map(([type, table]) => [type, table.starts.at(-1)!]),
+      ),
+      recording: await recordingOf(kase, signal),
+    }
+    modelInfo.set(kase.tables, info)
+  }
+  const { drawing, ...shared } = info
   return {
     ...revisionOf(revision),
+    ...shared,
     name: kase.name,
     fingerprint: kase.version,
-    definition: { ...kase.definition, drawing: drawingOf(kase.columns()) },
-    identities: Object.fromEntries(
-      [...kase.tables].map(([type, { shape }]) => [type, shape.identity.name]),
-    ),
-    counts: Object.fromEntries(
-      [...kase.tables].map(([type, table]) => [type, table.starts.at(-1)!]),
-    ),
-    recording: await recordingOf(kase, signal),
+    definition: { ...kase.definition, drawing },
   }
 }

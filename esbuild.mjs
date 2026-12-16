@@ -73,12 +73,13 @@ const builds = [
   {
     entryPoints: {
       network: 'src/webview/network.ts',
-      case: 'src/webview/case.ts',
+      data: 'src/webview/data.ts',
       monitor: 'src/webview/monitor.ts',
       export: 'src/webview/export.ts',
       download: 'src/webview/download.ts',
     },
     outdir: 'dist/webview',
+    define: { __GRIDKIT_TEST__: String(process.argv.includes('--test')) },
     platform: 'browser',
     format: 'esm',
     splitting: true,

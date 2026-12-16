@@ -9,14 +9,15 @@ import { outputPath } from './host.js'
 export const cleanLog = stripVTControlCharacters
 export const loadFactory = async (path: string) => (await import(pathToFileURL(path).href)).default
 export async function checkOutput(output: string, inputs: string[]) {
-  const target = await lstat(output).catch((error: NodeJS.ErrnoException) => {
+  // NTFS file IDs can differ only in bits lost by a JavaScript number.
+  const target = await lstat(output, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error
   })
   if (!target) return
   if (!target.isFile()) throw Error('output_file must be a regular file.')
   for (const input of inputs) {
     if (/^[a-z][\w+.-]+:/i.test(input)) continue
-    const source = await stat(input)
+    const source = await stat(input, { bigint: true })
     if (source.ino === target.ino && source.dev === target.dev)
       throw Error('output_file refers to an input.')
   }

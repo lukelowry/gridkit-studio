@@ -2,7 +2,9 @@
 
 import type { Id } from 'latkit'
 
-import { type Case, outputName, type Table } from '../../library/index.js'
+import { outputName } from '../../gridkit/recording.js'
+import { type Case } from '../../model/case.js'
+import { type Table } from '../../model/case.js'
 import { setImmediate } from '../../platform/timing.js'
 import type { RecordedField } from '../../protocol/data.js'
 import { problem } from '../../protocol/errors.js'

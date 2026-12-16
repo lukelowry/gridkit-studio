@@ -171,7 +171,7 @@
     windowTimer = setTimeout(() => bridge.send({ kind: 'window', bounds: range }), SETTLE_MS)
   }
   onMount(() => {
-    const off = bridge.on((message) => {
+    const off = bridge.connect((message) => {
       if (message.kind === 'state') {
         const previous = viewState
         viewState = message.state
@@ -189,22 +189,27 @@
     })
     // Before the plots' own keys, which leave these alone.
     window.addEventListener('keydown', keys, { capture: true })
-    const hooks = window as Window & { gridkitMonitor?: () => unknown }
-    hooks.gridkitMonitor = () => ({
-      views: views.size,
-      monitors: monitors.length,
-      shown: shown.length,
-      direction,
-      work: page.gpu?.work,
-      resident: page.gpu?.resident,
-      uploading: page.gpu?.uploading,
-      plots: [...views].map((view) => ({
-        ...view.stats,
-        at: view.at,
-        camera: view.camera,
-      })),
-    })
-    bridge.ready()
+    let removeHooks: (() => void) | undefined
+    if (__GRIDKIT_TEST__) {
+      const hooks = window as Window & { gridkitMonitor?: () => unknown }
+      hooks.gridkitMonitor = () => ({
+        views: views.size,
+        monitors: monitors.length,
+        shown: shown.length,
+        direction,
+        work: page.gpu?.work,
+        resident: page.gpu?.resident,
+        uploading: page.gpu?.uploading,
+        plots: [...views].map((view) => ({
+          ...view.stats,
+          at: view.at,
+          camera: view.camera,
+        })),
+      })
+      removeHooks = () => {
+        delete hooks.gridkitMonitor
+      }
+    }
     return () => {
       window.removeEventListener('keydown', keys, { capture: true })
       lifetime.abort()
@@ -212,7 +217,7 @@
       off()
       clearTimeout(windowTimer)
       page.destroy()
-      delete hooks.gridkitMonitor
+      removeHooks?.()
     }
   })
 </script>

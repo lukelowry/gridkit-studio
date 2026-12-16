@@ -8,11 +8,10 @@ import {
   type TablePage,
   type TableRequest,
 } from '../protocol/data.js'
-import { LABEL } from '../protocol/document.js'
 import type { CaseColumns } from './document.js'
 import { Turns } from './turns.js'
 
-/** Rows loaded per turn for a Case panel query. */
+/** Rows loaded per turn for a Data panel query. */
 const ROWS_PER_STEP = 4096
 
 /** The fraction of a page rows are sized to fill, leaving room for slightly larger rows. */
@@ -222,8 +221,8 @@ export class CaseQueries {
     if (!definition) throw new Error(`Unknown table: ${request.table}`)
     signal.throwIfAborted()
     if (this.#destroyed) throw new Error('The query revision was released.')
-    // The ordinary Case grid is already in file order. Slice only the visible cells.
-    if (!request.ids && !request.order && !request.search && !request.equal) {
+    // The default Data table is already in file order. Slice only the visible cells.
+    if (!request.ids && !request.order && !request.equal) {
       const table = this.document.tables.get(request.table)!
       const at = request.anchor === undefined ? undefined : table.rowOf(request.anchor)
       const offset = pageOffset(request, at)
@@ -260,7 +259,6 @@ export class CaseQueries {
       request.table,
       [
         ...request.fields,
-        ...(request.search ? [definition.labelField, LABEL] : []),
         ...(request.equal ? [request.equal.field] : []),
         ...(request.order ? [request.order.field] : []),
       ],
@@ -269,18 +267,12 @@ export class CaseQueries {
     signal.throwIfAborted()
     if (this.#destroyed) throw new Error('The query revision was released.')
     let filter: Expr | undefined
-    if (request.search) {
-      filter = field(definition.labelField)
-        .contains(request.search)
-        .or(field(LABEL).contains(request.search))
-    }
     if (request.equal) {
       const { field: name, value } = request.equal
-      const equal =
+      filter =
         typeof value === 'string'
           ? field(name).is(value)
           : field(name).eq(typeof value === 'boolean' ? Number(value) : value)
-      filter = filter ? filter.and(equal) : equal
     }
     const { order } = request
     const byText =

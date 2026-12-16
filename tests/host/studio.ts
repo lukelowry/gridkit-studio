@@ -160,7 +160,7 @@ export class Bench {
   /** Waits until Studio has read the current contents of the case at `uri`. */
   async settled(uri = this.uri): Promise<void> {
     const key = uri.toString()
-    const { fingerprint } = await this.studio.files.read(key)
+    const { fingerprint } = await this.studio.files.reload(key)
     await until(() => {
       const state = this.studio.state(key)
       return !state.stale && state.summary?.fingerprint === fingerprint
@@ -193,7 +193,8 @@ export class Bench {
           : undefined,
     )
     await this.write(listed, uri)
-    // Fixture setup must not depend on the OS watcher having started or delivered an event.
+    // Read through the same explicit reload used before a run.
+    await this.studio.files.reload(key)
     await until(
       async () => {
         const { recording, counts } = await this.studio.files.read(key)
@@ -330,7 +331,7 @@ export class Bench {
       type: undefined,
       columns: undefined,
       order: undefined,
-      filter: undefined,
+      section: undefined,
       equal: undefined,
     })
     session.transport.setRate(1)

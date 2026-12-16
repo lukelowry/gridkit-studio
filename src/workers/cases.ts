@@ -1,11 +1,14 @@
 /** The worker's case files, read whole from disk. A file rewritten unchanged keeps its case. */
 
-import { versionOf } from '../library/case.js'
-import type { Catalog } from '../library/gridkit/definition.js'
-import { overlay } from '../library/gridkit/overlay.js'
-import { type Case, diagnose, rangeIn, sourceRange } from '../library/index.js'
-import { networkSelectionOf } from '../library/inspection.js'
-import { CaseQueries } from '../library/rows.js'
+import type { Catalog } from '../gridkit/definition.js'
+import { overlay } from '../gridkit/overlay.js'
+import { versionOf } from '../model/case.js'
+import { type Case } from '../model/case.js'
+import { networkSelectionOf } from '../model/inspection.js'
+import { diagnose } from '../model/issues.js'
+import { rangeIn } from '../model/offsets.js'
+import { sourceRange } from '../model/places.js'
+import { CaseQueries } from '../model/rows.js'
 import { fileURLToPath, nameOf } from '../platform/path.js'
 import { problem, superseded } from '../protocol/errors.js'
 import type { Revision, Summary, WorkerApi } from '../protocol/messages.js'
@@ -13,11 +16,10 @@ import type { Handlers } from '../protocol/rpc.js'
 import { same, settled, type Stamp, stampAt } from '../solver/results/stamp.js'
 import { caseBytes, parseCase, summarize } from './parsed.js'
 
-/** A file as last read. `stamp` is set only when the file had settled. */
-export interface CaseRead {
+interface CaseRead {
   readonly kase: Case
   readonly summary: Summary
-  stamp?: Stamp
+  inputs?: Map<string, Stamp>
   queries?: CaseQueries
 }
 
@@ -52,7 +54,15 @@ export function caseFiles(catalog: Catalog) {
       // Stamp before reading, so a change during the read causes another read next time.
       const at = BigInt(Date.now()) * 1_000_000n
       const model = study?.model ?? uri
-      const stamp = await stampAt(fileURLToPath(model))
+      const paths = [study?.inputs.state_file, study?.inputs.partition_file].filter(
+        (path): path is string => !!path,
+      )
+      // A missing or unreadable optional file must still be reported by the overlay reader.
+      const [stamp, ...extra] = await Promise.all([
+        stampAt(fileURLToPath(model)),
+        ...paths.map((path) => stampAt(fileURLToPath(path)).catch(() => undefined)),
+      ])
+      current()
       if (!stamp) throw problem('invalid-input', nameOf(model) + ' is not there.')
       const before = file.read
       const cached = models.get(model)
@@ -67,17 +77,33 @@ export function caseFiles(catalog: Catalog) {
         current()
         models.set(model, { base, stamp: kept })
       }
+      const inputs = new Map<string, Stamp>()
+      for (const [i, path] of paths.entries()) {
+        const value = extra[i]
+        if (value && settled(value, at)) inputs.set(path, value)
+      }
+      if (
+        before &&
+        before.kase.tables === base.tables &&
+        !before.summary.warning &&
+        before.summary.study?.text === study?.text &&
+        paths.every((path) => same(inputs.get(path), before.inputs?.get(path)))
+      )
+        return before.summary
       const { kase, warning } = study
         ? await overlay(base, study, (path) => caseBytes(path, signal))
         : { kase: base, warning: undefined }
       current()
-      if (before && before.kase.version === kase.version) return before.summary
+      if (before && before.kase.version === kase.version) {
+        before.inputs = inputs
+        return before.summary
+      }
       const summary = await summarize(kase, { uri, version }, signal)
       if (study) summary.study = study
       if (warning) summary.warning = warning
       current()
       before?.queries?.destroy()
-      file.read = { kase, summary, stamp: kept }
+      file.read = { kase, summary, inputs }
       prune()
       return summary
     },

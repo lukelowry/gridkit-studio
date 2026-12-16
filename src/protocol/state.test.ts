@@ -45,7 +45,7 @@ it('sends a view each part it reads when that part changes, and the page ends wi
 it('sends a view nothing about a part it does not read', () => {
   const table = { type: 'Bus' }
   expect(changes('network', { uri: summary.uri, table }, {})).toEqual({ uri: summary.uri })
-  expect(changes('case', { uri: summary.uri, table }, {})).toEqual({ uri: summary.uri, table })
+  expect(changes('data', { uri: summary.uri, table }, {})).toEqual({ uri: summary.uri, table })
   // The Network's scene never rebuilds for a monitor the Monitor shows.
   const shown = [{ table: 'Bus', field: 'Vm' }]
   expect(changes('network', { uri: summary.uri, shown }, {})).toEqual({ uri: summary.uri })

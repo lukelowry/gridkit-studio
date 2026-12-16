@@ -52,7 +52,7 @@
 }
 
 /* Each view takes the background of the VS Code part that contains it. */
-body[data-kind='case'],
+body[data-kind='data'],
 body[data-kind='monitor'] {
   --color-bg: var(--vscode-panel-background, var(--vscode-editor-background));
 }

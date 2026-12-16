@@ -56,7 +56,7 @@ export interface Manifest {
   readonly indexBytes: number
 }
 /** The state a resumed read needs, kept apart from the manifest because it grows with the file. */
-export interface Resume {
+interface Resume {
   readonly header: readonly string[]
 }
 export type Checkpoint = Omit<Manifest, 'format' | 'rows' | 'rawBytes' | 'indexBytes'> & Resume

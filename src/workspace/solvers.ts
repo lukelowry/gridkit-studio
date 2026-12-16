@@ -4,7 +4,7 @@
 import * as vscode from 'vscode'
 
 import { reference, uriOf } from '../extension/uris.js'
-import { readSolver, type ResolvedStudy } from '../library/gridkit/solver-file.js'
+import { readSolver, type ResolvedStudy } from '../gridkit/solver-file.js'
 import { stat } from '../platform/files.js'
 import { outputPath } from '../platform/host.js'
 import { isAbsolute } from '../platform/path.js'

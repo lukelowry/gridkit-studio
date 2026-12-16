@@ -135,7 +135,7 @@ async function attach(): Promise<{ browser: Browser; page: Page }> {
 }
 
 const PANELS = {
-  case: 'gridkitStudio.openCasePanel',
+  data: 'gridkitStudio.openDataPanel',
   monitor: 'gridkitStudio.openMonitor',
   export: 'gridkitStudio.exportVideo',
 } as const
@@ -241,27 +241,20 @@ export class TestHost extends Bench {
     )
   }
 
-  async open(column = vscode.ViewColumn.One): Promise<Frame> {
-    await vscode.commands.executeCommand(
-      'vscode.openWith',
-      this.uri,
-      'gridkitStudio.network',
-      column,
-    )
-    const frame = await this.view('network', this.uri.toString())
+  async open(uri = this.uri): Promise<Frame> {
+    await vscode.commands.executeCommand('vscode.openWith', uri, 'gridkitStudio.network')
+    const frame = await this.view('network', uri.toString())
     await visible(frame, 'canvas[data-rendered=true]')
     return frame
   }
 
   async openSolver(uri: vscode.Uri) {
-    await vscode.commands.executeCommand('vscode.openWith', uri, 'gridkitStudio.network')
-    const network = await this.view('network', uri.toString())
-    await visible(network, 'canvas[data-rendered=true]')
-    const session = await this.studio.open(uri.toString())
+    const network = await this.open(uri)
+    const session = this.studio.get(uri.toString())!
     return { session, network }
   }
-  /** Copies a case into the workspace and opens it alone in the Network. */
-  async openCase(path: string): Promise<{ uri: vscode.Uri; network: Frame }> {
+
+  async copyCase(path: string) {
     const name = basename(path)
     const uri = vscode.Uri.joinPath(folder(), name)
     await copyFile(isAbsolute(path) ? path : join(process.env.GRIDKIT_TEST_ROOT!, path), uri.fsPath)
@@ -272,16 +265,18 @@ export class TestHost extends Bench {
         vscode.Uri.joinPath(folder(), basename(state)).fsPath,
       )
     }
+    return uri
+  }
+
+  async openCase(path: string) {
+    const uri = await this.copyCase(path)
     await vscode.commands.executeCommand('workbench.action.closeAllEditors')
-    await vscode.commands.executeCommand('vscode.openWith', uri, 'gridkitStudio.network')
-    const network = await this.view('network')
-    await visible(network, 'canvas[data-rendered=true]')
-    await until(() => this.studio.files.get(uri.toString())?.summary, name + ' read')
+    const network = await this.open(uri)
     return { uri, network }
   }
 
   async show(kind: keyof typeof PANELS): Promise<Frame> {
-    await vscode.commands.executeCommand(PANELS[kind], vscode.Uri.parse(this.key))
+    await vscode.commands.executeCommand(PANELS[kind])
     return this.view(kind)
   }
 

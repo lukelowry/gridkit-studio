@@ -45,9 +45,11 @@ interface Entry extends CaseFile {
   /** Waiting for a changed file to settle; reads requested meanwhile wait for it. */
   settling?: { readonly settled: Promise<void>; settle(): void }
   timer?: ReturnType<typeof setTimeout>
-  dependencies?: vscode.Disposable
   model?: string
-  readonly watcher: vscode.Disposable
+  readonly watchers: Map<string, vscode.FileSystemWatcher>
+  inputs: vscode.Uri[]
+  output?: vscode.Uri
+  outputTimer?: ReturnType<typeof setTimeout>
 }
 
 export class CaseFiles implements vscode.Disposable {
@@ -71,35 +73,57 @@ export class CaseFiles implements vscode.Disposable {
 
   open(uri: string): void {
     if (this.#entries.has(uri)) return
-    const file = vscode.Uri.parse(uri)
-    // Watch the folder: the file name as a glob may match other files, or miss itself (`[`, `{`).
-    const watcher = vscode.workspace.createFileSystemWatcher(
-      new vscode.RelativePattern(vscode.Uri.joinPath(file, '..'), '*'),
-    )
-    const onlyThisFile =
-      (then: () => void) =>
-      ({ path }: vscode.Uri) => {
-        if (samePath(path, file.path)) then()
-      }
-    this.#entries.set(uri, {
-      stale: true,
-      watcher: vscode.Disposable.from(
-        watcher,
-        watcher.onDidChange(onlyThisFile(() => this.#changed(uri))),
-        watcher.onDidCreate(onlyThisFile(() => this.#changed(uri))),
-        watcher.onDidDelete(onlyThisFile(() => this.#gone(uri))),
-      ),
-    })
+    const entry: Entry = { stale: true, watchers: new Map(), inputs: [] }
+    this.#entries.set(uri, entry)
+    this.#watch(uri, entry)
     void this.read(uri).catch(() => {})
+  }
+
+  // Watch each folder once. File names can contain glob metacharacters.
+  #watch(uri: string, entry: Entry) {
+    const file = vscode.Uri.parse(uri)
+    const directories = new Map<string, vscode.Uri>()
+    for (const path of [file, ...entry.inputs, entry.output]) {
+      if (!path || path.scheme === 'opfs') continue
+      const dir = vscode.Uri.joinPath(path, '..')
+      directories.set(dir.toString(), dir)
+    }
+    for (const [key, watcher] of entry.watchers) {
+      if (directories.has(key)) continue
+      watcher.dispose()
+      entry.watchers.delete(key)
+    }
+    const changed = (path: vscode.Uri, deleted = false) => {
+      if (samePath(path.path, file.path)) {
+        if (deleted) this.#gone(uri)
+        else this.#changed(uri)
+      } else if (entry.inputs.some((input) => samePath(path.path, input.path))) this.#changed(uri)
+      else if (entry.output && samePath(path.path, entry.output.path)) {
+        clearTimeout(entry.outputTimer)
+        entry.outputTimer = setTimeout(() => this.output.fire(uri), SETTLE_MS)
+      }
+    }
+    for (const [key, dir] of directories) {
+      if (entry.watchers.has(key)) continue
+      const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(dir, '*'))
+      watcher.onDidCreate(changed)
+      watcher.onDidChange(changed)
+      watcher.onDidDelete((path) => changed(path, true))
+      entry.watchers.set(key, watcher)
+    }
+  }
+
+  #dispose(entry: Entry) {
+    this.#stop(entry)
+    clearTimeout(entry.outputTimer)
+    for (const watcher of entry.watchers.values()) watcher.dispose()
   }
 
   close(uri: string): void {
     const entry = this.#entries.get(uri)
     if (!entry) return
     this.#entries.delete(uri)
-    this.#stop(entry)
-    entry.dependencies?.dispose()
-    entry.watcher.dispose()
+    this.#dispose(entry)
     this.#clearDiagnostics(uri, entry)
     if (this.client.worker.running) void this.client.worker.call('release', { uri }).catch(() => {})
     this.changed.fire(uri)
@@ -128,6 +152,7 @@ export class CaseFiles implements vscode.Disposable {
         await entry.settling.settled
         continue
       }
+      if (!entry.pending && !entry.stale && entry.summary) return entry.summary
       try {
         return await (entry.pending ?? this.#read(uri, entry))
       } catch (error) {
@@ -186,12 +211,9 @@ export class CaseFiles implements vscode.Disposable {
     }
   }
 
-  /** Reload View: reads a file that was being read when the worker crashed. */
+  /** Explicit reload also recovers files missed by the watcher or interrupted by a crash. */
   retry(uri: string): void {
-    const entry = this.#entries.get(uri)
-    if (!entry?.failed) return
-    entry.failed = undefined
-    void this.read(uri).catch(() => {})
+    this.#changed(uri)
   }
 
   #stop(entry: Entry): void {
@@ -254,34 +276,15 @@ export class CaseFiles implements vscode.Disposable {
     const current = () => this.#entries.get(uri) === entry && !reading.signal.aborted
     let model: string | undefined
     const fetch = async () => {
-      entry.dependencies?.dispose()
       const study = isSolverFile(uri) ? await solverAt(vscode.Uri.parse(uri)) : undefined
       if (!current()) throw superseded()
       model = study?.model
       if (study) {
-        const watchers: vscode.Disposable[] = []
-        let timer: ReturnType<typeof setTimeout> | undefined
-        const watch = (file: vscode.Uri, changed: () => void) => {
-          if (file.scheme === 'opfs') return
-          const w = vscode.workspace.createFileSystemWatcher(
-            new vscode.RelativePattern(vscode.Uri.joinPath(file, '..'), '*'),
-          )
-          const check = (f: vscode.Uri) => {
-            if (samePath(f.path, file.path)) changed()
-          }
-          watchers.push(w, w.onDidCreate(check), w.onDidChange(check), w.onDidDelete(check))
-        }
-        for (const input of new Set(Object.values(study.inputs)))
-          watch(vscode.Uri.parse(input), () => this.#changed(uri))
-        if (study.output)
-          watch(uriOf(study.output), () => {
-            clearTimeout(timer)
-            timer = setTimeout(() => this.output.fire(uri), SETTLE_MS)
-          })
-        entry.dependencies = vscode.Disposable.from(
-          ...watchers,
-          new vscode.Disposable(() => clearTimeout(timer)),
+        entry.inputs = [...new Set(Object.values(study.inputs))].map((input) =>
+          vscode.Uri.parse(input),
         )
+        entry.output = study.output ? uriOf(study.output) : undefined
+        this.#watch(uri, entry)
       }
       return this.client.worker.call(
         'read',
@@ -377,9 +380,7 @@ export class CaseFiles implements vscode.Disposable {
 
   dispose() {
     for (const entry of this.#entries.values()) {
-      this.#stop(entry)
-      entry.dependencies?.dispose()
-      entry.watcher.dispose()
+      this.#dispose(entry)
     }
     this.#entries.clear()
     this.output.dispose()

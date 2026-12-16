@@ -5,7 +5,7 @@ import { exportDefaults, type ExportSettings } from '../../protocol/settings.js'
 import { bridge } from '../bridge.js'
 
 /** How an image is drawn and encoded, from the Export settings. */
-export interface ImageOptions {
+interface ImageOptions {
   readonly scale: number
   readonly format: ImageFormat
   readonly quality: number

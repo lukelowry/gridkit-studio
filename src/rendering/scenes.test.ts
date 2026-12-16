@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import { Data, Expr, reference } from 'latkit'
 import { beforeAll, expect, it } from 'vitest'
 
-import { catalog, definitionsOf } from '../library/gridkit/definition.js'
+import { catalog, definitionsOf } from '../gridkit/definition.js'
 import { LAYOUT_GAP } from '../protocol/document.js'
 import { defaults, EDGE_WIDTH, reader } from '../protocol/settings.js'
 import { loadNative } from '../workers/native.js'

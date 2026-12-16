@@ -1,4 +1,4 @@
-export interface WorkspaceApi {
+interface WorkspaceApi {
   read: { input: { path: string }; output: Uint8Array }
   stat: {
     input: { path: string }

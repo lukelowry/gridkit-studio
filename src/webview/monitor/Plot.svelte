@@ -151,35 +151,41 @@
       if (clock.state.status === 'paused' && !clock.state.follow && at !== clock.state.t)
         clock.seek(clamp(at, clock.state.span))
     })
-    const hooks = canvas as HTMLCanvasElement & {
-      gridkitPlot?: () => unknown
-      gridkitPoint?: (at: number, value: number) => unknown
-      gridkitRead?: (point: [number, number]) => unknown
+    let removeHooks: (() => void) | undefined
+    if (__GRIDKIT_TEST__) {
+      const hooks = canvas as HTMLCanvasElement & {
+        gridkitPlot?: () => unknown
+        gridkitPoint?: (at: number, value: number) => unknown
+        gridkitRead?: (point: [number, number]) => unknown
+      }
+      hooks.gridkitPlot = () => ({
+        ...view.stats,
+        motion: typeof view.scene.controls === 'object' ? view.scene.controls.motion : undefined,
+        complete: view.complete,
+        waiting: view.waiting,
+        selection: view.selection,
+        hovered: view.hovered,
+        span: fetched(view),
+        camera: view.camera,
+        at: view.at,
+        work: gpu.work,
+        resident: gpu.resident,
+        uploading: gpu.uploading,
+      })
+      hooks.gridkitPoint = (at, value) => view.screen([at, value, 0])
+      hooks.gridkitRead = (point) => view.pick(point)
+      removeHooks = () => {
+        delete hooks.gridkitPlot
+        delete hooks.gridkitPoint
+        delete hooks.gridkitRead
+      }
     }
-    hooks.gridkitPlot = () => ({
-      ...view.stats,
-      motion: typeof view.scene.controls === 'object' ? view.scene.controls.motion : undefined,
-      complete: view.complete,
-      waiting: view.waiting,
-      selection: view.selection,
-      hovered: view.hovered,
-      span: fetched(view),
-      camera: view.camera,
-      at: view.at,
-      work: gpu.work,
-      resident: gpu.resident,
-      uploading: gpu.uploading,
-    })
-    hooks.gridkitPoint = (at, value) => view.screen([at, value, 0])
-    hooks.gridkitRead = (point) => view.pick(point)
     return () => {
       unregister()
       disconnect()
       hover()
       seek()
-      delete hooks.gridkitPlot
-      delete hooks.gridkitPoint
-      delete hooks.gridkitRead
+      removeHooks?.()
       if (plotView === view) plotView = undefined
     }
   }

@@ -2,7 +2,7 @@
 
 import { applyEdits, modify } from 'jsonc-parser'
 
-import type { Case } from '../library/case.js'
+import type { Case } from '../model/case.js'
 import { randomUUID } from '../platform/crypto.js'
 import { mkdir, rename, rm, writeFile } from '../platform/files.js'
 import { lockOutput } from '../platform/host.js'

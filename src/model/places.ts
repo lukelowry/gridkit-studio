@@ -1,9 +1,9 @@
 /** Locates a case's records and fields in its file, as VS Code UTF-16 offsets. */
 
+import { Members } from '../gridkit/parse.js'
 import { type Entity, entityLabel } from '../protocol/document.js'
 import { problem } from '../protocol/errors.js'
 import type { Case, Table } from './case.js'
-import { Members } from './gridkit/parse.js'
 import { charsAt, type Span } from './offsets.js'
 
 const OPEN_OBJECT = 0x7b

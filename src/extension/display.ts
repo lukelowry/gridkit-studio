@@ -159,13 +159,8 @@ export function registerDisplay({ studio, registrations, command, action, focus 
     await focus(context.session, 'export')
     action(context, 'exportVideo', 'export')
   })
-  // The Network's title bar passes its file and a menu its target; the Monitor's title bar passes
-  // nothing, which is why the Command Palette hides this command.
-  command('exportImage', (context, value) => {
-    const { view, active } =
-      value instanceof vscode.Uri || context.target
-        ? canvasOf(context)
-        : { view: 'monitor' as const, active: false }
-    action(context, 'exportImage', view, active)
+  command('exportImage', (context) => {
+    const network = context.target?.origin === 'network'
+    action(context, 'exportImage', network ? 'network' : 'monitor', network)
   })
 }

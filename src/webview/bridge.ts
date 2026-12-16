@@ -34,8 +34,12 @@ export const bridge = {
   send(message: ViewMessage, from: Of = of) {
     api.postMessage({ ...message, of: from } satisfies FromView)
   },
-  ready() {
+  /** Each page connects its root handler once. Register it before requesting the initial state.
+   * Auxiliary listeners (clock and GPU lifetime) only observe messages via on(). */
+  connect(listener: (message: Received) => void) {
+    const disconnect = bridge.on(listener)
     api.postMessage({ kind: 'ready' } satisfies FromView)
+    return disconnect
   },
   on(listener: (message: Received) => void) {
     listeners.add(listener)

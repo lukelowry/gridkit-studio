@@ -10,7 +10,6 @@ import { reference } from '../extension/uris.js'
 import { createHash } from '../platform/crypto.js'
 import { browser, tmpdir } from '../platform/host.js'
 import { join } from '../platform/path.js'
-import { failedWith } from '../protocol/errors.js'
 import {
   type Command,
   commandId,
@@ -23,8 +22,6 @@ import {
   viewId,
 } from '../protocol/ids.js'
 import {
-  type Revision,
-  revisionOf,
   type ViewAction,
   type ViewKind,
   type ViewState,
@@ -35,7 +32,7 @@ import { type Hold, Session } from './session.js'
 import { gone } from './solvers.js'
 
 /** A command sent to a case's views: all of them, or only those of the kind whose menu ran it. */
-export interface Action {
+interface Action {
   readonly uri: string
   readonly command: ViewAction
   readonly view?: ViewKind
@@ -53,7 +50,7 @@ export class Studio implements vscode.Disposable {
   readonly action = new vscode.EventEmitter<Action>()
   readonly contexts = new Map<ContextKey, unknown>()
   /** The resolved panel views, used by `showView`. */
-  readonly panels = new Map<Extract<View, 'case' | 'monitor' | 'export'>, vscode.WebviewView>()
+  readonly panels = new Map<Extract<View, 'data' | 'monitor' | 'export'>, vscode.WebviewView>()
   readonly #sessions = new Map<string, Session>()
   #active?: Session
   readonly #disposables: vscode.Disposable[]
@@ -163,7 +160,7 @@ export class Studio implements vscode.Disposable {
 
   /** Shows the panel `kind` without taking focus. A panel never resolved can only be shown by
    *  focusing it. */
-  async showView(kind: Extract<View, 'case' | 'monitor' | 'export'>): Promise<void> {
+  async showView(kind: Extract<View, 'data' | 'monitor' | 'export'>): Promise<void> {
     const view = this.panels.get(kind)
     if (view)
       try {
@@ -227,19 +224,6 @@ export class Studio implements vscode.Disposable {
     return session
   }
 
-  /** Calls the worker with the case's current revision, retrying with the newer revision when the
-   *  file is read again meanwhile. */
-  async withCase<T>(uri: string, call: (revision: Revision) => Promise<T>): Promise<T> {
-    for (;;) {
-      const summary = await this.files.read(uri)
-      try {
-        return await call(revisionOf(summary))
-      } catch (error) {
-        if (!failedWith(error, 'superseded')) throw error
-      }
-    }
-  }
-
   /** Closes the results `id` in the worker; a stopped worker no longer has them. */
   closeResults(id: string): void {
     if (this.client.worker.running)
@@ -279,7 +263,7 @@ export class Studio implements vscode.Disposable {
       hasSelection: !!session?.selection,
       caseReady: !!file?.summary,
       geographic: !!file?.summary?.definition.drawing.geographic,
-      caseFiltered: !!(session?.table.filter || session?.table.equal),
+      dataFiltered: !!session?.table.equal,
       canSplit: !!session && session.monitors.length > session.shown.length,
     }
     for (const [key, value] of Object.entries(values) as [ContextKey, boolean][])

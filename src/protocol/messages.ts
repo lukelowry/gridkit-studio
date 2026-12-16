@@ -4,7 +4,7 @@ import type { Camera, Id } from 'latkit'
 
 import type { CaseDefinition, Element, Entity, Field } from './document.js'
 export type { Element, Entity } from './document.js'
-import type { ResolvedStudy } from '../library/gridkit/solver-file.js'
+import type { ResolvedStudy } from '../gridkit/solver-file.js'
 import type {
   CaseRowsCursor,
   CaseRowsPage,
@@ -183,7 +183,7 @@ export type WorkerEvent =
 
 export type FromWorker = Reply | WorkerEvent
 
-export type ViewKind = 'network' | 'case' | 'monitor' | 'export'
+export type ViewKind = 'network' | 'data' | 'monitor' | 'export'
 
 export type VideoView = 'network' | 'monitor'
 
@@ -194,13 +194,15 @@ export interface Monitor extends Field {
   readonly range?: ValueRange
 }
 
-/** The Case panel's state, owned by the session. */
+export type DataSection = 'model' | 'state'
+
+/** The Data panel's state, owned by the session. */
 export interface TableState {
+  section?: DataSection
   type?: string
   columns?: Record<string, string[]>
   /** Absent: file order. */
   order?: { field: string; direction: 'ascending' | 'descending' }
-  filter?: string
   equal?: { field: string; value: string | number | boolean }
 }
 
@@ -342,8 +344,6 @@ export type ViewMessage =
     }
   | ({ kind: 'transport'; seq: number } & TransportAction)
   | { kind: 'table'; change: Partial<TableState> }
-  /** The row count left by the Case panel's filters. */
-  | { kind: 'rows'; total: number }
   /** The export in progress, which keeps the view on its case, or null once it ends. */
   | { kind: 'export'; status: ExportStatus | null }
 

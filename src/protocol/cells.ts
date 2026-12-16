@@ -1,7 +1,7 @@
 import type { Id, QueryResult } from 'latkit'
 
 import { type Entity, entityLabel } from './document.js'
-import type { Summary, TableState } from './messages.js'
+import type { DataSection, Summary, TableState } from './messages.js'
 
 interface CellRow {
   readonly id: Id
@@ -28,64 +28,88 @@ export function rowsOf(page: QueryResult): CellRow[] {
   }))
 }
 const COLUMNS = 12
-export function tableFields(
-  { definition, identities }: Pick<Summary, 'definition' | 'identities'>,
-  table: string,
-): string[] {
-  return (
-    definition.tables
-      .find((item) => item.name === table)
-      ?.fields.filter(
-        (field) =>
-          field.kind !== 'sampled' &&
-          field.name !== identities[table] &&
-          !field.name.startsWith('@studio.'),
-      )
-      .map((field) => field.name) ?? []
+type Tables = Pick<Summary, 'definition' | 'counts'>
+type Columns = Pick<Summary, 'definition' | 'identities'>
+
+export function dataTypes(summary: Tables, section: DataSection = 'model') {
+  return summary.definition.tables.filter(
+    ({ name, fields }) =>
+      summary.counts[name] &&
+      (section === 'model' || fields.some((f) => f.name.startsWith('state.'))),
   )
 }
-export function shownType(
-  { counts }: Pick<Summary, 'counts'>,
-  table: TableState | undefined,
-): string | undefined {
-  const named = table?.type
-  return named && counts[named] ? named : Object.keys(counts).find((type) => counts[type]! > 0)
+
+export function tableFields(
+  { definition, identities }: Columns,
+  table: string,
+  section: DataSection = 'model',
+): string[] {
+  const fields = definition.tables.find((item) => item.name === table)?.fields ?? []
+  const names = fields.filter(
+    (field) =>
+      field.kind !== 'sampled' &&
+      field.name !== identities[table] &&
+      !field.name.startsWith('@studio.') &&
+      field.name.startsWith('state.') === (section === 'state'),
+  )
+  // Put connections first, keeping the model's order within each group.
+  const group = (field: (typeof names)[number]) =>
+    field.name === 'name'
+      ? 0
+      : field.kind === 'reference'
+        ? 1
+        : field.name.startsWith('params.')
+          ? 2
+          : 3
+  if (section === 'model') names.sort((a, b) => group(a) - group(b))
+  return names.map((field) => field.name)
 }
+
+export function shownType(summary: Tables, table?: TableState): string | undefined {
+  const choices = dataTypes(summary, table?.section)
+  return choices.find((t) => t.name === table?.type)?.name ?? choices[0]?.name
+}
+
+export const columnKey = (table: TableState | undefined, type: string) =>
+  (table?.section ?? 'model') + ':' + type
+
 export function shownColumns(
-  summary: Pick<Summary, 'definition' | 'identities'>,
+  summary: Columns,
   table: TableState | undefined,
   type: string,
 ): string[] {
-  const fields = tableFields(summary, type)
-  const chosen = table?.columns?.[type]
+  const fields = tableFields(summary, type, table?.section)
+  const chosen = table?.columns?.[columnKey(table, type)]
   const kept = chosen?.filter((field) => fields.includes(field))
-  // Columns chosen for fields the case no longer has leave the first ones on show, not none.
   return kept && (kept.length || !chosen?.length) ? kept : fields.slice(0, COLUMNS)
 }
-/** `table` with `change` applied. Switching type clears filters and sort, and a sort or value
- *  filter on a column no longer shown is dropped. */
+
+/** A filter or sort belongs to a single table. Column choices survive switching tables. */
 export function changedTable(
-  summary: Pick<Summary, 'counts' | 'definition' | 'identities'> | undefined,
+  summary: (Tables & Columns) | undefined,
   table: TableState,
   change: Partial<TableState>,
 ): TableState {
   const current = summary ? shownType(summary, table) : table.type
-  const other = change.type !== undefined && change.type !== current
-  const next: Record<string, unknown> = {
-    ...table,
-    ...(other && { filter: undefined, equal: undefined, order: undefined }),
-    ...change,
+  const next = { ...table, ...change }
+  if (summary && next.section === 'state' && !dataTypes(summary, 'state').length)
+    next.section = 'model'
+  const type = summary ? shownType(summary, next) : next.type
+  if (next.type && type !== next.type) next.type = type
+  if (type !== current || (next.section ?? 'model') !== (table.section ?? 'model')) {
+    next.order = change.order
+    next.equal = change.equal
   }
-  const type = summary && shownType(summary, next)
-  if (summary && type) {
+  if (summary && type && (next.order || next.equal)) {
     const columns = shownColumns(summary, next, type)
     for (const key of ['order', 'equal'] as const)
-      if (next[key] && !columns.includes((next[key] as { field: string }).field)) delete next[key]
+      if (next[key] && !columns.includes(next[key].field)) delete next[key]
   }
-  for (const key of Object.keys(next))
-    if (next[key] === undefined || next[key] === '') delete next[key]
-  return next as TableState
+  return Object.fromEntries(
+    Object.entries(next).filter(([, value]) => value !== undefined && value !== ''),
+  )
 }
+
 /** A cell's text. A whole number is written out, since a count or a number that names something
  *  must read exactly. Any other number shows six significant digits. */
 export function cellText(value: unknown): string {
@@ -94,7 +118,7 @@ export function cellText(value: unknown): string {
     : display(value, { native: true })
 }
 
-/** What the Case panel says in place of rows, or nothing: while it has rows, is reading them, or
+/** What the Data panel says in place of rows, or nothing: while it has rows, is reading them, or
  *  could not read them, which a notification says. `answered` is whether its last page arrived. */
 export function emptyText(panel: {
   readonly open: boolean

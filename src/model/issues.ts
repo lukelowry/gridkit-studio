@@ -1,29 +1,29 @@
 /** Case diagnostics: errors GridKit would reject, and warnings for what Studio keeps but skips. */
 
+import { type FieldPlan, SIGNAL } from '../gridkit/definition.js'
+import { jsonText } from '../gridkit/parse.js'
 import type { Issue } from '../protocol/messages.js'
 import type { Case, Table } from './case.js'
 import { type Column, isValid, rowCount, valueAt } from './columns.js'
-import { type FieldPlan, SIGNAL } from './gridkit/definition.js'
-import { jsonText } from './gridkit/parse.js'
 import type { Span } from './offsets.js'
 import { rowRange, textOffset } from './places.js'
 import { STEP_RECORDS, Turns } from './turns.js'
 
 type Finding = Span & Omit<Issue, 'start' | 'end'>
 
-const diagnoses = new WeakMap<Case, Finding[]>()
+const diagnoses = new WeakMap<Case['tables'], Finding[]>()
 
 /** Computed in slices at background priority, so view requests go first. */
 export async function diagnose(kase: Case, signal: AbortSignal): Promise<Finding[]> {
   signal.throwIfAborted()
-  const cached = diagnoses.get(kase)
+  const cached = diagnoses.get(kase.tables)
   if (cached) return cached
   const work = new Turns(signal, true)
   const steps = diagnostics(kase)
   for (;;) {
     const next = steps.next()
     if (next.done) {
-      diagnoses.set(kase, next.value)
+      diagnoses.set(kase.tables, next.value)
       return next.value
     }
     await work.step()

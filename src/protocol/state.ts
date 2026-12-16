@@ -5,7 +5,7 @@ import type { StateChange, ViewKind, ViewState } from './messages.js'
 
 /** The state parts each kind of view reads; views are sent only these. */
 const READS = {
-  case: ['uri', 'summary', 'stale', 'error', 'selection', 'mappings', 'monitors', 'table'],
+  data: ['uri', 'summary', 'stale', 'error', 'selection', 'mappings', 'monitors', 'table'],
   network: [
     'uri',
     'summary',

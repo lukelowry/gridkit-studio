@@ -1,7 +1,7 @@
-import { text } from '../../platform/bytes.js'
-import type { Summary } from '../../protocol/messages.js'
-import type { Case, Table } from '../case.js'
-import { STEP_RECORDS, Turns } from '../turns.js'
+import type { Case, Table } from '../model/case.js'
+import { STEP_RECORDS, Turns } from '../model/turns.js'
+import { text } from '../platform/bytes.js'
+import type { Summary } from '../protocol/messages.js'
 import type { Shape } from './definition.js'
 
 /** GridKit's name for output `field` of `table`: its label, which differs from the field name when

@@ -27,7 +27,7 @@ interface Theme {
 }
 
 /** VS Code's colors, or latkit's own light or dark theme, as the Export view chooses. */
-export type ThemeChoice = 'auto' | 'light' | 'dark'
+type ThemeChoice = 'auto' | 'light' | 'dark'
 
 /** The colors a map under the Network is drawn in. */
 export interface MapColors {

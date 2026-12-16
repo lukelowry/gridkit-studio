@@ -23,8 +23,8 @@ export const COMMANDS = [
   'openCase',
   'openNetwork',
   'revealInNetwork',
-  'openCasePanel',
-  'revealInCasePanel',
+  'openDataPanel',
+  'revealInDataPanel',
   'openMonitor',
   'revealInMonitor',
   'showJson',
@@ -56,8 +56,7 @@ export const COMMANDS = [
   'reloadView',
   'timeWindow',
   'valueRange',
-  'chooseType',
-  'filterRows',
+  'chooseElementType',
   'chooseColumns',
   'resetColumns',
   'sortAscending',
@@ -78,7 +77,7 @@ export const COMMANDS = [
 export type Command = (typeof COMMANDS)[number]
 
 /** The Network editor and the three webview panels. */
-export const VIEWS = ['network', 'case', 'monitor', 'export'] as const
+export const VIEWS = ['network', 'data', 'monitor', 'export'] as const
 export type View = (typeof VIEWS)[number]
 
 /** The context keys Studio sets for the manifest's `when` clauses. */
@@ -90,7 +89,7 @@ export const CONTEXT_KEYS = [
   'hasSelection',
   'caseReady',
   'geographic',
-  'caseFiltered',
+  'dataFiltered',
   /** The Monitor has a monitor it does not show. */
   'canSplit',
 ] as const
@@ -101,7 +100,7 @@ export const viewId = (view: View) => `${PREFIX}.${view}` as const
 export const contextKey = (key: ContextKey) => `${PREFIX}.${key}` as const
 export const settingsOf = (category: string) => `${PREFIX}.${category}` as const
 
-export const CASE_FILE = /\.case\.json$/i
+const CASE_FILE = /\.case\.json$/i
 const SOLVER_FILE = /\.solver\.json$/i
 /** Saved files whose path matches `pattern`, virtual workspaces included. Git previews and untitled
  *  copies are not. */
@@ -109,7 +108,7 @@ const savedAs = (uri: string, pattern: RegExp) => {
   const file = URI.parse(uri)
   return !!file.scheme && !['git', 'untitled'].includes(file.scheme) && pattern.test(file.path)
 }
-export const isCaseFile = (uri: string) => savedAs(uri, CASE_FILE)
+const isCaseFile = (uri: string) => savedAs(uri, CASE_FILE)
 export const isSolverFile = (uri: string) => savedAs(uri, SOLVER_FILE)
 
 /** The workspace state key prefix for a case's saved state. */

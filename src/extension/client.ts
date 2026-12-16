@@ -1,15 +1,9 @@
-import { terminateRuntime } from '../gridkit/index.js'
 import { browser } from '../platform/host.js'
 import { join } from '../platform/path.js'
 import { Worker } from '../platform/thread.js'
-import type {
-  FromWorker,
-  RuntimeProcess,
-  WorkerApi,
-  WorkerEvent,
-  WorkerOptions,
-} from '../shared/messages.js'
-import { type Api, Caller } from '../shared/rpc.js'
+import type { FromWorker, WorkerApi, WorkerEvent, WorkerOptions } from '../protocol/messages.js'
+import { type Api, Caller } from '../protocol/rpc.js'
+import { terminateRuntime } from '../solver/runtime.js'
 
 /** An event emitter shaped like VS Code's. A throwing listener does not stop the others; its
  *  error goes to `failed`. */
@@ -129,7 +123,7 @@ class Thread<A extends Api<A>> {
 export class Client {
   readonly event: Emitter<Exclude<WorkerEvent, { kind: 'process' }>>
   /** GridKit processes by run id, ended here if the worker stops first. */
-  readonly #processes = new Map<string, RuntimeProcess>()
+  readonly #processes = new Map<string, number>()
   readonly worker: Thread<WorkerApi>
 
   constructor(
@@ -144,7 +138,7 @@ export class Client {
       {
         handleEvent: (event) => {
           if (event.kind !== 'process') return this.event.fire(event)
-          if (event.process) this.#processes.set(event.run, event.process)
+          if (event.pid) this.#processes.set(event.run, event.pid)
           else this.#processes.delete(event.run)
         },
         release: () => this.#terminate(),

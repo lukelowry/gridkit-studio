@@ -3,12 +3,12 @@ import * as vscode from 'vscode'
 import { Client } from '../../src/extension/client.js'
 import { download } from '../../src/extension/download.js'
 import { ExportFile } from '../../src/extension/exports.js'
-import type { Studio } from '../../src/extension/studio.js'
 import { workspaceAccess } from '../../src/extension/workspace.js'
 import { readdir, readFile, rm, stat } from '../../src/platform/browser/files.js'
 import { outputPath } from '../../src/platform/browser/host.js'
 import { join } from '../../src/platform/browser/path.js'
-import { FORMAT } from '../../src/results/store.js'
+import { FORMAT } from '../../src/solver/results/store.js'
+import type { Studio } from '../../src/workspace/studio.js'
 
 function check(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message)
@@ -30,6 +30,7 @@ export async function run() {
       new TextEncoder().encode(
         JSON.stringify({
           system_model_file: 'IEEE39.case.json',
+          state_file: 'IEEE39.state.json',
           output_file: 'browser.csv',
           tmax,
           dt_monitor: 0.001,
@@ -42,12 +43,19 @@ export async function run() {
     run: 'browser',
     results: 'browser',
     solver: solver.toString(),
+    format: 'csv' as const,
+    text: '',
+    inputs: {
+      system_model_file: model.toString(),
+      state_file: vscode.Uri.joinPath(folder, 'IEEE39.state.json').toString(),
+    },
     output,
     tmax: 0.1,
     gridkit: { path: '', program: 'DynamicSimulation' },
   }
   for (let index = 0; index < 3; index++) {
     await write(0.1)
+    request.text = new TextDecoder().decode(await vscode.workspace.fs.readFile(solver))
     const run = await worker.call('run', request)
     check(run.state === 'complete', `Browser run failed: ${run.message}`)
     check((await stat(output)).size > 100, 'Output persisted in browser storage')
@@ -61,6 +69,7 @@ export async function run() {
     console.log(`Browser run ${index + 1}: simulation and CSV export passed`)
   }
   await write(1000)
+  request.text = new TextDecoder().decode(await vscode.workspace.fs.readFile(solver))
   const controller = new AbortController()
   let live = false
   const listener = studio.client.event.event((event) => {
@@ -83,13 +92,20 @@ export async function run() {
   }
   console.log('Browser live output and cancellation passed')
   await write(0.1)
+  request.text = new TextDecoder().decode(await vscode.workspace.fs.readFile(solver))
   await vscode.commands.executeCommand('gridkitStudio.runSimulation', solver)
-  const session = studio.get(model.toString())!
+  const session = studio.get(solver.toString())!
   check(session.run?.state === 'complete', 'Run command completed in a virtual workspace')
   const frames = session.results!.frames
   session.clear()
+  studio.activate(model.toString())
   await vscode.window.showTextDocument(solver)
-  for (let attempt = 0; session.results?.frames !== frames || session.results.growing; attempt++) {
+  const reopened = await studio.open(solver.toString())
+  for (
+    let attempt = 0;
+    reopened.results?.frames !== frames || reopened.results.growing;
+    attempt++
+  ) {
     check(attempt < 500, 'Opening the solver file reopened browser output')
     await new Promise((resolve) => setTimeout(resolve, 10))
   }
@@ -108,7 +124,7 @@ export async function run() {
   const make = () =>
     new Client(
       vscode.Uri.joinPath(extension.extensionUri, 'dist').toString(),
-      () => ({ store, saved: [output], cacheBytes: 0 }),
+      () => ({ store, cacheBytes: 0 }),
       (error) => {
         throw error
       },
@@ -116,6 +132,7 @@ export async function run() {
   let client = make()
   try {
     await write(0.1)
+    request.text = new TextDecoder().decode(await vscode.workspace.fs.readFile(solver))
     let read = await client.worker.call('read', { uri: model.toString(), version: 1 })
     check(
       (await client.worker.call('run', { ...request, ...read })).state === 'complete',
@@ -144,6 +161,7 @@ export async function run() {
     )
     console.log('Browser results survived a worker restart')
     await write(1000)
+    request.text = new TextDecoder().decode(await vscode.workspace.fs.readFile(solver))
     let running = false
     const progress = client.event.event((event) => {
       if (event.kind === 'results' && event.progress.frames > 64) running = true
@@ -161,6 +179,7 @@ export async function run() {
     check((await stat(output)).size === stopped, 'Terminating the parent also stopped its solver')
     client = make()
     await write(0.1)
+    request.text = new TextDecoder().decode(await vscode.workspace.fs.readFile(solver))
     read = await client.worker.call('read', { uri: model.toString(), version: 1 })
     check(
       (await client.worker.call('run', { ...request, ...read }, AbortSignal.timeout(10_000)))

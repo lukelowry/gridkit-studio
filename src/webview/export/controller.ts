@@ -1,34 +1,34 @@
 import { type Gpu, type Placed, type Rect, Shot, View } from 'latkit'
 
-import { caseStem, formatTime } from '../../shared/format.js'
-import type { ExportStatus, Results, ViewState } from '../../shared/messages.js'
-import { reader } from '../../shared/settings.js'
-import { bridge } from '../bridge.js'
-import { CaseRows } from '../latkit/data.js'
-import { PlayheadFeed } from '../latkit/frames.js'
-import { openGpu } from '../latkit/load.js'
-import { mapOf } from '../latkit/maps.js'
-import { ResultTiles } from '../latkit/results.js'
+import { caseStem, formatTime } from '../../protocol/format.js'
+import type { ExportStatus, Results, ViewState } from '../../protocol/messages.js'
+import { reader } from '../../protocol/settings.js'
+import { openGpu } from '../../rendering/load.js'
+import { NetworkData } from '../../rendering/network/data.js'
+import { mapOf } from '../../rendering/network/geography.js'
 import {
-  captionScene,
   caseFit,
   daylightOf,
+  recordedFields,
   sampledFields,
   sceneFields,
   sceneOf,
-} from '../latkit/scenes.js'
-import { nativeTheme, networkLook } from '../latkit/theme.js'
+} from '../../rendering/network/scene.js'
+import { ResultTiles } from '../../rendering/results.js'
+import { captionScene } from '../../rendering/scenes.js'
+import { nativeTheme, networkLook } from '../../rendering/theme.js'
+import { bridge } from '../bridge.js'
 import { imageOptions, saveImage } from './image.js'
 import { plotViews } from './plots.js'
-import { type ExportJob, exportVideo, framed, videoTimes } from './video.js'
+import { type ExportJob, exportVideo, framed, outputSize, videoTimes } from './video.js'
 
 /** The caption band's height in CSS pixels: a title and a subtitle line. */
 const CAPTION_HEIGHT = 64
 
 interface Composition {
   readonly placed: Placed[]
-  /** Loads the frames at `at` and those after it, and moves every view there. */
-  prepare(at: number, signal: AbortSignal): Promise<void>
+  readonly size: readonly [number, number]
+  seek(at: number): void
   release(): void
 }
 
@@ -45,21 +45,20 @@ async function compose(
   const settings = reader(state.settings)
   const style = job.settings
   const themeOf = (kind: 'network' | 'monitor') => nativeTheme(kind, style['export.theme'])
-  const caseRows = new CaseRows()
-  /** Whether the feed's frames changed since the Network view's sources were last set. */
-  let changed = false
-  // A failed read fails the export through the frame that waits on it.
-  const feed = new PlayheadFeed({ changed: () => (changed = true), failed() {} })
+  const caseRows = new NetworkData({ results: results.id })
+  const feed = new ResultTiles(results.id)
   /** Every view made, each destroyed once with the composition. */
   const views: View[] = []
   const placed: Placed[] = []
   const release = () => {
     for (const view of views) view.destroy()
     feed.clear()
-    caseRows.clear()
+    caseRows.destroy()
   }
   try {
-    const height = style['export.height'] / style['export.scale']
+    const size = outputSize(job)
+    const width = size[0] / style['export.scale']
+    const height = size[1] / style['export.scale']
     const band = style['export.caption'] ? Math.min(0.5, CAPTION_HEIGHT / height) : 0
     const title = caseStem(summary.name)
     const time = (at: number) => `t = ${formatTime(at, results.domain)} s`
@@ -74,7 +73,6 @@ async function compose(
       views.push(caption)
       placed.push({ view: caption, region: [0, 0, 1, band] })
     }
-    let prepareNetwork: Composition['prepare'] | undefined
     // A video's plots span the video, and an image's the Monitor's window.
     const window = job.format === 'video' ? job.timeRange : (videoTimes(state) ?? results.domain)
     const fill: Rect = [0, band, 1, 1 - band]
@@ -86,65 +84,50 @@ async function compose(
           : [0, fill[1] + index * share * fill[3], 1, share * fill[3]]
       if (kind === 'monitor') {
         const lanes = await plotViews(state, results, gpu, window, region, signal, {
-          sources: new ResultTiles(results.id),
+          sources: feed,
           theme: themeOf('monitor'),
-          direction:
-            region[2] * style['export.width'] >= 2 * region[3] * style['export.height']
-              ? 'row'
-              : 'column',
+          direction: region[2] * width >= 2 * region[3] * height ? 'row' : 'column',
         })
         placed.push(...lanes.placed)
         views.push(...lanes.placed.map(({ view }) => view))
         continue
       }
       const selection = sceneFields(definition, state.mappings, settings.get('network.labels'))
-      await caseRows.receive({ results: results.id, fields: selection }, signal)
-      const data = caseRows.slot.current!.data
+      await caseRows.ensure(selection, signal)
+      const data = caseRows.data
       const background = await mapOf(settings, definition.drawing.geographic, signal)
       const framing = await bridge.request('framing', { uri: summary.uri }, signal)
       const fields = sampledFields(definition, state.mappings, results)
-      const pace = {
-        results: { ...results, domain: job.timeRange },
-        playing: job.format === 'video',
-        rate: job.rate,
-        frameRate: style['export.frameRate'],
-      }
-      // The first scene needs the sampled fields that will drive it.
-      await feed.ahead(fields, job.timeRange[0], pace, signal)
-      const sources = () => [data, ...background.sources, ...feed.sources]
+      const tiles = await Promise.all(
+        fields.map(([table, field]) => feed.field(results, table, field)),
+      )
+      const display = framing
+        ? reader({ ...state.settings, 'network.projection': framing.projection })
+        : settings
       const scene = sceneOf(
         data,
         definition,
-        settings,
+        display,
         networkLook(settings, style['export.theme']),
         {
           mappings: state.mappings,
-          results,
+          outputs: recordedFields(fields, results),
           sampled: feed.source,
           background,
           daylight: daylightOf(settings.get('map.daylight')),
           legends: style['export.legend'],
         },
       )
-      const size = [
-        (region[2] * style['export.width']) / style['export.scale'],
-        (region[3] * style['export.height']) / style['export.scale'],
-      ] as const
+      const viewport = [region[2] * width, region[3] * height] as const
       // The user's framing in the Network if there is one, else the whole case.
       const view = await View.create(null, scene, {
         gpu,
         signal,
-        sources: sources(),
-        ...(framing && { camera: framed(framing, size) }),
+        sources: [data, ...background.sources, ...tiles],
+        ...(framing && { camera: framed(framing, viewport) }),
       })
       views.push(view)
-      changed = false
-      prepareNetwork = async (at, abort) => {
-        await feed.ahead(fields, at, pace, abort)
-        if (changed) view.sources = sources()
-        changed = false
-      }
-      view.orbit = settings.get('network.orbit')
+      view.orbit = framing?.orbit ?? settings.get('network.orbit')
       if (!framing) {
         view.camera = { pitch: settings.get('network.tilt') }
         void view.fit(caseFit(data, definition.drawing), { signal }).catch(bridge.report)
@@ -155,9 +138,9 @@ async function compose(
     const captionView = caption
     return {
       placed,
+      size,
       release,
-      async prepare(at, abort) {
-        await prepareNetwork?.(at, abort)
+      seek(at) {
         for (const view of views) view.at = at
         // The subtitle follows the time each frame shows.
         if (captionView) captionView.scene = captionScene(captionTheme, title, time(at))
@@ -187,18 +170,25 @@ export async function renderExport(
   try {
     results = await bridge.request('share', { results: state.results.id }, signal)
     const leased = { ...state, results }
-    if (job.format === 'image') {
-      gpu = await openGpu()
-      composition = await compose(job, leased, results, gpu, signal)
-      await composition.prepare(job.timeRange[0], signal)
-      const options = imageOptions(job.settings)
-      // An image waits until transitions and camera flights end; a video freezes each frame.
-      const shot = new Shot([job.settings['export.width'], job.settings['export.height']], {
-        scale: options.scale,
-        transparent: options.transparent,
-        capture: 'still',
-        views: composition.placed,
-      })
+    const name = `${caseStem(state.summary.name)}.mp4`
+    if (job.format === 'video') {
+      file = await bridge.request('exportOpen', { uri: state.uri, name }, signal)
+      if (file === null) return null
+      progress({ name, done: 0, total: 1 })
+    }
+    gpu = await openGpu()
+    signal.throwIfAborted()
+    composition = await compose(job, leased, results, gpu, signal)
+    const { placed, size, seek } = composition
+    const options = imageOptions(job.settings)
+    const shot = new Shot(size, {
+      views: placed,
+      scale: options.scale,
+      transparent: job.format === 'image' && options.transparent,
+      capture: job.format === 'image' ? 'still' : 'now',
+    })
+    if (file === null) {
+      seek(job.timeRange[0])
       return await saveImage(
         shot,
         state.uri,
@@ -208,9 +198,6 @@ export async function renderExport(
         signal,
       )
     }
-    const name = `${caseStem(state.summary.name)}.mp4`
-    file = await bridge.request('exportOpen', { uri: state.uri, name }, signal)
-    if (file === null) return null
     const handle = file
     // Encoded bytes go to the file as they are produced, one write at a time.
     output = new WritableStream<Uint8Array>({
@@ -224,13 +211,7 @@ export async function renderExport(
         file = null
       },
     })
-    progress({ name, done: 0, total: 1 })
-    gpu = await openGpu()
-    signal.throwIfAborted()
-    composition = await compose(job, leased, results, gpu, signal)
-    await exportVideo(job, composition.placed, output, composition.prepare, signal, (status) =>
-      progress({ name, ...status }),
-    )
+    await exportVideo(job, shot, output, seek, signal, (status) => progress({ name, ...status }))
     return saved
   } catch (error) {
     if (output && !output.locked) await output.abort(error).catch(() => {})

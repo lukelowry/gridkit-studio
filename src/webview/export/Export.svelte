@@ -1,15 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte'
 
-  import { formatNumber } from '../../shared/format.js'
-  import type { VideoView, ViewState } from '../../shared/messages.js'
+  import { formatNumber } from '../../protocol/format.js'
+  import type { VideoView, ViewState } from '../../protocol/messages.js'
   import {
     exportDefaults,
     type ExportSettings,
     nearest,
     validateSettings,
-  } from '../../shared/settings.js'
-  import { advance, type ClockState, IDLE } from '../../shared/transport.js'
+  } from '../../protocol/settings.js'
+  import { advance, type ClockState, IDLE } from '../../protocol/transport.js'
   import { bridge } from '../bridge.js'
   import NumberField from '../ui/NumberField.svelte'
   import Section from '../ui/Section.svelte'
@@ -20,6 +20,7 @@
     CHOICES,
     type ExportChoices,
     type ExportJob,
+    outputSize,
     problemOf,
     videoTimes,
     viewsOf,
@@ -72,10 +73,9 @@
       ? problemOf(job, viewState)
       : 'Run a simulation or open results to export them.',
   )
+  const dimensions = $derived(outputSize(job))
   const size = $derived(
-    SIZES.find(
-      ([width, height]) => width === style['export.width'] && height === style['export.height'],
-    ),
+    SIZES.find(([width, height]) => width === dimensions[0] && height === dimensions[1]),
   )
 
   $effect(() => bridge.save({ choices }))
@@ -90,7 +90,7 @@
       return
     }
     style = { ...style, [key]: coerced }
-    bridge.send({ kind: 'display', values: { [key]: coerced } })
+    bridge.send({ kind: 'exportSetting', key, value: coerced })
   }
   function toggle(view: VideoView, on: boolean) {
     choose({
@@ -120,7 +120,7 @@
   /** The playhead now, which moves while playing. */
   const now = () => advance(clock.state, performance.now() - clock.at).t
   onMount(() => {
-    const off = bridge.on((message) => {
+    const off = bridge.connect((message) => {
       if (message.kind === 'clock') {
         clock = { state: message.clock, at: performance.now() }
         return
@@ -141,13 +141,18 @@
       if (viewState.summary && choices.views.some((view) => !offered.includes(view)))
         choose({ views: choices.views.filter((view) => offered.includes(view)) })
     })
-    const hooks = window as Window & { gridkitExport?: () => unknown }
-    hooks.gridkitExport = () => ({ running: !!running, problem, job })
-    bridge.ready()
+    let removeHooks: (() => void) | undefined
+    if (__GRIDKIT_TEST__) {
+      const hooks = window as Window & { gridkitExport?: () => unknown }
+      hooks.gridkitExport = () => ({ running: !!running, problem, job })
+      removeHooks = () => {
+        delete hooks.gridkitExport
+      }
+    }
     return () => {
       running?.abort()
       off()
-      delete hooks.gridkitExport
+      removeHooks?.()
     }
   })
 </script>
@@ -250,17 +255,17 @@
         <NumberField
           label="Width"
           unit="px"
-          step={1}
+          step={video ? 4 : 1}
           min={4}
-          value={style['export.width']}
+          value={dimensions[0]}
           onchange={(width) => set('export.width', width)}
         />
         <NumberField
           label="Height"
           unit="px"
-          step={1}
+          step={video ? 2 : 1}
           min={2}
-          value={style['export.height']}
+          value={dimensions[1]}
           onchange={(height) => set('export.height', height)}
         />
         <NumberField

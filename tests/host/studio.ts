@@ -7,12 +7,10 @@ import { basename, join } from 'node:path'
 
 import * as vscode from 'vscode'
 
-import type { Session } from '../../src/extension/session.js'
-import { gridkitOf } from '../../src/extension/settings.js'
-import type { Studio } from '../../src/extension/studio.js'
-import { available } from '../../src/gridkit/index.js'
-import { contextKey } from '../../src/shared/ids.js'
-import type { Run } from '../../src/shared/messages.js'
+import { contextKey } from '../../src/protocol/ids.js'
+import type { Run } from '../../src/protocol/messages.js'
+import type { Session } from '../../src/workspace/session.js'
+import type { Studio } from '../../src/workspace/studio.js'
 import { type Keys, type Manifest, Menus } from '../menus.js'
 import { withMons } from '../mons.js'
 
@@ -89,7 +87,12 @@ export function until<T>(
 /** A solver file for `name.case.json` that writes to `output/name.csv`. */
 const solverText = (name: string, solver: Solver) =>
   JSON.stringify(
-    { system_model_file: name + '.case.json', output_file: 'output/' + name + '.csv', ...solver },
+    {
+      state_file: name + '.state.json',
+      system_model_file: name + '.case.json',
+      output_file: 'output/' + name + '.csv',
+      ...solver,
+    },
     null,
     4,
   ) + '\n'
@@ -129,7 +132,9 @@ export class Bench {
     return vscode.Uri.joinPath(folder(), 'IEEE39.case.json')
   }
   get key(): string {
-    return this.uri.toString()
+    return this.studio.active === this.solver.toString()
+      ? this.solver.toString()
+      : this.uri.toString()
   }
   get session(): Session {
     const session = this.studio.get(this.key)
@@ -153,7 +158,7 @@ export class Bench {
   /** Waits until Studio has read the current contents of the case at `uri`. */
   async settled(uri = this.uri): Promise<void> {
     const key = uri.toString()
-    const { fingerprint } = await this.studio.files.read(key)
+    const { fingerprint } = await this.studio.files.reload(key)
     await until(() => {
       const state = this.studio.state(key)
       return !state.stale && state.summary?.fingerprint === fingerprint
@@ -172,7 +177,7 @@ export class Bench {
     uri = this.uri,
     only = false,
   ): Promise<void> {
-    const key = uri.toString()
+    const key = uri.toString() === this.uri.toString() ? this.key : uri.toString()
     const summary = await this.studio.files.read(key)
     const sampled = summary.definition.tables
       .find((table) => table.name === type)!
@@ -186,7 +191,8 @@ export class Bench {
           : undefined,
     )
     await this.write(listed, uri)
-    // Fixture setup must not depend on the OS watcher having started or delivered an event.
+    // Read through the same explicit reload used before a run.
+    await this.studio.files.reload(key)
     await until(
       async () => {
         const { recording, counts } = await this.studio.files.read(key)
@@ -215,11 +221,21 @@ export class Bench {
     return file
   }
 
+  async showSamples(csv: vscode.Uri) {
+    await this.writeSolver({ output_file: basename(csv.path), tmax: 1, events: [] })
+    const session = await this.studio.open(this.solver.toString())
+    await this.studio.files.reload(session.uri)
+    await until(
+      () => session.results?.path === csv.fsPath && !session.results.growing,
+      'solver samples',
+    )
+    return session
+  }
   /** Runs the solver file as its Explorer menu does and waits for the run to end. */
   async run(command = 'gridkitStudio.runSimulation', ...args: unknown[]): Promise<Run> {
-    const before = this.studio.get(this.key)?.run?.id
+    const before = this.studio.get(this.solver.toString())?.run?.id
     await vscode.commands.executeCommand(command, ...(args.length ? args : [this.solver]))
-    const run = this.studio.get(this.key)?.run
+    const run = this.studio.get(this.solver.toString())?.run
     assert.ok(
       run && run.id !== before && run.state !== 'running',
       this.studio.reporter.errors.join('\n') || 'The command did not finish a new run',
@@ -231,7 +247,7 @@ export class Bench {
   nextRun(before: string | undefined, timeout = 120_000): Promise<Run> {
     return until(
       () => {
-        const run = this.studio.get(this.key)?.run
+        const run = this.studio.get(this.solver.toString())?.run
         return run && run.id !== before && run.state !== 'running' ? run : undefined
       },
       'the run ends',
@@ -253,17 +269,6 @@ export class Bench {
       ),
       isWorkspaceTrusted: vscode.workspace.isTrusted,
     }
-  }
-
-  /** Whether GridKit is available (bundled WASM or a native install); throws when
-   *  GRIDKIT_TEST_REQUIRED is set and it is not. */
-  async gridkit(): Promise<boolean> {
-    const runtime = available(gridkitOf(this.uri))
-    if (process.env.GRIDKIT_TEST_REQUIRED === '1') await runtime
-    return runtime.then(
-      () => true,
-      () => false,
-    )
   }
 
   async copy(path: string, name = basename(path)): Promise<vscode.Uri> {
@@ -313,7 +318,7 @@ export class Bench {
       type: undefined,
       columns: undefined,
       order: undefined,
-      filter: undefined,
+      section: undefined,
       equal: undefined,
     })
     session.transport.setRate(1)

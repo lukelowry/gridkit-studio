@@ -14,13 +14,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { Data } from 'latkit'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { bundle, type Rig, start } from '../../tests/rig.js'
-import { FORMAT } from '../results/store.js'
-import { PAGE_BYTES, type RecordedField } from '../shared/data.js'
-import { type Results, type Revision, revisionOf } from '../shared/messages.js'
+import { type RecordedField } from '../protocol/data.js'
+import { type Results, type Revision, revisionOf } from '../protocol/messages.js'
+import { FORMAT } from '../solver/results/store.js'
 import { loadNative } from './native.js'
 
 let script: string
@@ -81,23 +80,19 @@ async function waveform(path: string, frames: number, value = (i: number) => Str
 const SEVERAL = 120_000
 const wide = () => '1.' + '0'.repeat(32)
 
-/** The page a view gets for `field` over all of `results`. These files fit one page. */
-async function allFrames(
+async function samplesOf(
   rig: Rig,
   results: Results,
   field: Pick<RecordedField, 'table' | 'field'>,
-): Promise<Data> {
-  const page = await rig.call('frames', {
-    results: results.id,
-    ...field,
-    range: results.domain,
-    step: 0,
-  })
-  expect(page.bytes.byteLength).toBeLessThanOrEqual(PAGE_BYTES)
-  const data = new Data(page.source)
-  data.apply(page.bytes)
-  expect(data.describe().span).toEqual(results.domain)
-  return data
+) {
+  const id = results.outputs.find((o) => o.field === field.field && o.table === field.table)!
+    .ids[0]!
+  const samples = new Map<number, number | null>()
+  for (const at of [0, 1, 2, 20, 39]) {
+    const sample = await rig.call('sample', { results: results.id, ...field, id, at })
+    samples.set(at, sample.value)
+  }
+  return samples
 }
 
 describe("the worker's results", () => {
@@ -215,8 +210,8 @@ describe("the worker's results", () => {
       const later = new Date(Date.now() + 2000)
       await utimes(path, later, later)
       const values = async (of: Results) => {
-        using data = await allFrames(rig, of, { table: 'Bus', field: 'Vm' })
-        return [0, 1, 2].map((at) => data.get('Bus', 1, 'Vm', { at }))
+        const data = await samplesOf(rig, of, { table: 'Bus', field: 'Vm' })
+        return [0, 1, 2].map((at) => data.get(at))
       }
       expect(await values(results)).toEqual([1, 1, 1])
       expect(
@@ -237,8 +232,8 @@ describe("the worker's results", () => {
       const exported = await rig.call('share', { results: shown.id, as: randomUUID() })
       expect(exported).toMatchObject({ frames: 3, path })
       await rig.call('close', { results: shown.id })
-      using shared = await allFrames(rig, exported, { table: 'Bus', field: 'Vm' })
-      expect(shared.get('Bus', 1, 'Vm', { at: 2 })).toBe(2)
+      const shared = await samplesOf(rig, exported, { table: 'Bus', field: 'Vm' })
+      expect(shared.get(2)).toBe(2)
       expect(await rig.call('stats', {})).toMatchObject({ results: 1, files: 1, idle: 0 })
       await rig.call('close', { results: exported.id })
       expect(await rig.call('stats', {})).toMatchObject({ results: 0, files: 0, idle: 1 })
@@ -263,7 +258,7 @@ describe("the worker's results", () => {
       const measured = await readFile(exported, 'utf8')
       await rig.stop()
       // A saved session names the file, so its store is kept and read without the CSV.
-      rig = await start(script, { folder, options: { saved: [csv] } })
+      rig = await start(script, { folder })
       const again = await open(rig, await caseOf(rig, 'reloaded'), csv)
       expect(again.growing).toBe(false)
       expect(again).toMatchObject({
@@ -288,16 +283,14 @@ describe("the worker's results", () => {
     let rig = await start(script, { folder })
     try {
       const first = await readToEnd(rig, await open(rig, await caseOf(rig, 'cut'), csv))
-      using a = await allFrames(rig, first, { table: 'Bus', field: 'Vm' })
+      const a = await samplesOf(rig, first, { table: 'Bus', field: 'Vm' })
       await rig.stop()
       await truncate(join(await storeOf(folder), 'raw.bin'), 8)
-      rig = await start(script, { folder, options: { saved: [csv] } })
+      rig = await start(script, { folder })
       const again = await readToEnd(rig, await open(rig, await caseOf(rig, 'cut'), csv))
       expect(again.frames).toBe(first.frames)
-      using b = await allFrames(rig, again, { table: 'Bus', field: 'Vm' })
-      expect([0, 20, 39].map((at) => b.get('Bus', 1, 'Vm', { at }))).toEqual(
-        [0, 20, 39].map((at) => a.get('Bus', 1, 'Vm', { at })),
-      )
+      const b = await samplesOf(rig, again, { table: 'Bus', field: 'Vm' })
+      expect([0, 20, 39].map((at) => b.get(at))).toEqual([0, 20, 39].map((at) => a.get(at)))
     } finally {
       await rig.stop()
       await rm(folder, { recursive: true, force: true })
@@ -317,13 +310,11 @@ describe("the worker's results", () => {
       const kept = JSON.parse(await readFile(manifest, 'utf8')) as object
       await writeFile(manifest, JSON.stringify({ ...kept, complete: false }))
       await waveform(csv, 40, (i) => String((i + 1) % 3))
-      rig = await start(script, { folder, options: { saved: [csv] } })
+      rig = await start(script, { folder })
       const again = await readToEnd(rig, await open(rig, await caseOf(rig, 'rewritten'), csv))
       expect(again.frames).toBe(first.frames)
-      using data = await allFrames(rig, again, { table: 'Bus', field: 'Vm' })
-      expect([0, 20, 39].map((at) => data.get('Bus', 1, 'Vm', { at }))).toEqual(
-        [0, 20, 39].map((at) => (at + 1) % 3),
-      )
+      const data = await samplesOf(rig, again, { table: 'Bus', field: 'Vm' })
+      expect([0, 20, 39].map((at) => data.get(at))).toEqual([0, 20, 39].map((at) => (at + 1) % 3))
     } finally {
       await rig.stop()
       await rm(folder, { recursive: true, force: true })
@@ -339,7 +330,7 @@ describe("the worker's results", () => {
       const source = await caseOf(rig, 'lost')
       const results = await readToEnd(rig, await open(rig, source, csv))
       await truncate(join(await storeOf(folder), 'raw.bin'), 0)
-      await expect(allFrames(rig, results, { table: 'Bus', field: 'Vm' })).rejects.toMatchObject({
+      await expect(samplesOf(rig, results, { table: 'Bus', field: 'Vm' })).rejects.toMatchObject({
         code: 'results-lost',
       })
       expect(rig.events).toContainEqual({

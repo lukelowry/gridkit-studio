@@ -7,12 +7,12 @@ import { basename, isAbsolute, join } from 'node:path'
 import { type Browser, chromium, type Frame, type Locator, type Page } from 'playwright-core'
 import * as vscode from 'vscode'
 
-import type { Session } from '../../src/extension/session.js'
 import { gridkitOf } from '../../src/extension/settings.js'
-import type { Studio } from '../../src/extension/studio.js'
-import { available } from '../../src/gridkit/index.js'
-import type { Results, ViewKind } from '../../src/shared/messages.js'
-import { monitorWith } from '../../src/shared/monitors.js'
+import type { Results, ViewKind } from '../../src/protocol/messages.js'
+import { monitorWith } from '../../src/protocol/monitors.js'
+import { runtimeOf } from '../../src/solver/runtime.js'
+import type { Session } from '../../src/workspace/session.js'
+import type { Studio } from '../../src/workspace/studio.js'
 import { Bench, extension, folder } from '../host/studio.js'
 
 export { extension, type Solver } from '../host/studio.js'
@@ -135,7 +135,7 @@ async function attach(): Promise<{ browser: Browser; page: Page }> {
 }
 
 const PANELS = {
-  case: 'gridkitStudio.openCasePanel',
+  data: 'gridkitStudio.openDataPanel',
   monitor: 'gridkitStudio.openMonitor',
   export: 'gridkitStudio.exportVideo',
 } as const
@@ -241,33 +241,42 @@ export class TestHost extends Bench {
     )
   }
 
-  async open(column = vscode.ViewColumn.One): Promise<Frame> {
-    await vscode.commands.executeCommand(
-      'vscode.openWith',
-      this.uri,
-      'gridkitStudio.network',
-      column,
-    )
-    const frame = await this.view('network', this.uri.toString())
+  async open(uri = this.uri): Promise<Frame> {
+    await vscode.commands.executeCommand('vscode.openWith', uri, 'gridkitStudio.network')
+    const frame = await this.view('network', uri.toString())
     await visible(frame, 'canvas[data-rendered=true]')
     return frame
   }
 
-  /** Copies a case into the workspace and opens it alone in the Network. */
-  async openCase(path: string): Promise<{ uri: vscode.Uri; network: Frame }> {
+  async openSolver(uri: vscode.Uri) {
+    const network = await this.open(uri)
+    const session = this.studio.get(uri.toString())!
+    return { session, network }
+  }
+
+  async copyCase(path: string) {
     const name = basename(path)
     const uri = vscode.Uri.joinPath(folder(), name)
     await copyFile(isAbsolute(path) ? path : join(process.env.GRIDKIT_TEST_ROOT!, path), uri.fsPath)
+    if (!isAbsolute(path)) {
+      const state = path.replace('.case.json', '.state.json')
+      await copyFile(
+        join(process.env.GRIDKIT_TEST_ROOT!, state),
+        vscode.Uri.joinPath(folder(), basename(state)).fsPath,
+      )
+    }
+    return uri
+  }
+
+  async openCase(path: string) {
+    const uri = await this.copyCase(path)
     await vscode.commands.executeCommand('workbench.action.closeAllEditors')
-    await vscode.commands.executeCommand('vscode.openWith', uri, 'gridkitStudio.network')
-    const network = await this.view('network')
-    await visible(network, 'canvas[data-rendered=true]')
-    await until(() => this.studio.files.get(uri.toString())?.summary, name + ' read')
+    const network = await this.open(uri)
     return { uri, network }
   }
 
   async show(kind: keyof typeof PANELS): Promise<Frame> {
-    await vscode.commands.executeCommand(PANELS[kind], this.uri)
+    await vscode.commands.executeCommand(PANELS[kind])
     return this.view(kind)
   }
 
@@ -400,7 +409,7 @@ export class TestHost extends Bench {
           ).join(''),
       ),
     )
-    await this.session.load(csv.fsPath)
+    await this.showSamples(csv)
     await until(
       () => this.session.results?.path === csv.fsPath && !this.session.results.growing,
       name + ' read',
@@ -416,12 +425,12 @@ export class TestHost extends Bench {
 
   /** The GridKit build in use, since timings differ between builds. */
   async gridkitBuild(): Promise<string> {
-    const runtime = await available(gridkitOf(this.uri))
+    const runtime = await runtimeOf(gridkitOf(this.uri))
     if (runtime.kind === 'installed') return runtime.program
     const bytes = await vscode.workspace.fs.readFile(
       vscode.Uri.joinPath(extension().extensionUri, 'dist/solver/build.json'),
     )
-    return (JSON.parse(new TextDecoder().decode(bytes)) as { artifact: string }).artifact
+    return (JSON.parse(new TextDecoder().decode(bytes)) as { revision: string }).revision
   }
 
   /** Restores the case, alone in its Network editor, with nothing selected or mapped. */

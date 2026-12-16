@@ -1,14 +1,16 @@
 /** GridKit catalog semantics and decoding rules, independent of how datasets are stored. */
+import { z } from 'zod'
+
+import manifest from '../../vendor/engine/component-manifest.json'
+import type { DecodeKind } from '../model/columns.js'
 import {
   type CaseDefinition,
   type FieldDefinition,
   LABEL,
   NETWORK_POSITION,
   type TableDefinition,
-} from '../shared/document.js'
-import { problem } from '../shared/errors.js'
-import models from './catalog.json'
-import type { DecodeKind } from './columns.js'
+} from '../protocol/document.js'
+import { problem } from '../protocol/errors.js'
 
 export type ArrayName = 'buses' | 'signals' | 'devices'
 export const SIGNAL = 'Signal'
@@ -26,7 +28,7 @@ const IDENTITY: Readonly<Record<ArrayName, Identity>> = {
 export const CLASS = 'class'
 export const MON = 'mon'
 /** The groups a bus or device keeps its values under, then its ports under. */
-const VALUES = ['params', 'init', 'extension'] as const
+const VALUES = ['params', 'extension'] as const
 const PORTS = ['ports', 'ports_in', 'ports_out'] as const
 /** Members that identify or name a record. An output with one of these names is renamed. */
 const NAMES: ReadonlySet<string> = new Set([
@@ -95,7 +97,6 @@ interface ClassSpec extends RecordSpec {
   readonly classes?: readonly string[]
   readonly label: string
   readonly params?: readonly ValueSpec[]
-  readonly init?: readonly { readonly id: string; readonly unit?: string }[]
   readonly ports?: readonly {
     readonly key?: (typeof PORTS)[number]
     readonly required?: boolean
@@ -194,7 +195,7 @@ function valuesOf(type: string, group: string, specs: readonly ValueSpec[] = [])
     if (!Object.hasOwn(DECODES, spec.type))
       throw problem(
         'invalid-input',
-        `Field “${spec.id}” on ${type} has unsupported type ${spec.type}. Expected real, integer, flag or text.`,
+        `Field ?${spec.id}? on ${type} has unsupported type ${spec.type}. Expected real, integer, flag or text.`,
       )
     return {
       ...value([group, spec.id], DECODES[spec.type], spec.unit),
@@ -210,13 +211,13 @@ function shapeOf(
   identifier: TextRule | undefined,
   required: readonly string[] | undefined,
 ): Shape {
-  const { params = [], init = [], ports = [], outputs = [] } = spec
+  const { params = [], ports = [], outputs = [] } = spec
   const parameters = new Set(params.map((param) => param.id))
   for (const port of ports)
     if (parameters.has(port.name))
       throw problem(
         'invalid-input',
-        `Field “${port.name}” on ${spec.name} is both a parameter and a port.`,
+        `Field ?${port.name}? on ${spec.name} is both a parameter and a port.`,
       )
   const array = kind === 'bus' ? 'buses' : 'devices'
   const { entries, members } = requiring(
@@ -229,7 +230,6 @@ function shapeOf(
           ]
         : []),
       ...valuesOf(spec.name, 'params', params),
-      ...init.map((init) => value(['init', init.id], 'number', init.unit)),
       ...(spec.extension ?? []).map((extension) => ({
         ...value(
           ['extension', extension.id],
@@ -368,7 +368,7 @@ function compile(
     if (entry.name.startsWith('@studio.'))
       throw problem('invalid-input', 'The @studio namespace is reserved.')
     if (plan.has(entry.name))
-      throw problem('invalid-input', `Field “${entry.name}” on ${table.type} is declared twice.`)
+      throw problem('invalid-input', `Field ?${entry.name}? on ${table.type} is declared twice.`)
     plan.set(entry.name, entry)
     if (entry.role === 'output') outputs.push(entry.name)
     else if (entry.role === 'port') ports.push(entry as PortPlan)
@@ -447,7 +447,8 @@ export function definitionsOf(
           ({ shape, target }) =>
             vertices.some((vertex) => vertex.type === target) && !vertices.includes(shape),
         )
-        .map(({ shape, ends }) => ({
+        .map(({ shape, ends, target }) => ({
+          target,
           table: shape.type,
           ends,
           bends: shape.fields.find(
@@ -460,4 +461,121 @@ export function definitionsOf(
     },
   }
 }
-export const catalog: Catalog = /* @__PURE__ */ catalogOf(models)
+
+const entry = z.object({ name: z.string().min(1), units: z.string().optional() })
+const entries = z.array(entry)
+const model = z.object({
+  class: z.string().min(1),
+  parameters: entries,
+  buses: entries,
+  inputs: entries,
+  outputs: entries,
+  monitors: entries,
+  initial_values: entries,
+})
+export const components = z.array(model).parse(manifest)
+const structural = {
+  identifier: {
+    pattern: '^[A-Za-z0-9 _.-]*$',
+    rule: 'only ASCII letters, digits, spaces, _, . and -',
+  },
+  case: {
+    required: ['header', 'params', 'buses', 'devices'],
+    header: [
+      { id: 'format_version', type: 'real' },
+      { id: 'format_revision', type: 'real' },
+      { id: 'case_name', type: 'text', required: true },
+      { id: 'case_date_time', type: 'text' },
+      { id: 'case_description', type: 'text', required: true },
+      { id: 'case_comments', type: 'text', required: true },
+    ],
+    params: [
+      { id: 'freq_base', type: 'real', unit: 'Hz', required: true },
+      { id: 'va_base', type: 'real', unit: 'VA', required: true },
+    ],
+  },
+  signal: { required: ['name'] },
+  device: { required: ['params', 'ports'] },
+  bus: {
+    name: 'Bus',
+    classes: ['Bus', 'BusInfinite', 'SignalVoltageIn', 'SignalVoltageOut'],
+    label: 'Bus',
+    required: ['name', 'class', 'params'],
+    params: [{ id: 'kv', type: 'real', unit: 'kV' }],
+    ports: [
+      { key: 'ports_in', name: 'vr', kind: 'signal', direction: 'in' },
+      { key: 'ports_in', name: 'vi', kind: 'signal', direction: 'in' },
+      { key: 'ports_in', name: 'ir', kind: 'signal', direction: 'in' },
+      { key: 'ports_in', name: 'ii', kind: 'signal', direction: 'in' },
+      { key: 'ports_out', name: 'vr', kind: 'signal', direction: 'out' },
+      { key: 'ports_out', name: 'vi', kind: 'signal', direction: 'out' },
+      { key: 'ports_out', name: 'ir', kind: 'signal', direction: 'out' },
+      { key: 'ports_out', name: 'ii', kind: 'signal', direction: 'out' },
+    ],
+    outputs: [
+      { id: 'Vr', unit: 'p.u.' },
+      { id: 'Vi', unit: 'p.u.' },
+      { id: 'Vm', unit: 'p.u.' },
+      { id: 'Va', unit: 'rad' },
+    ],
+    extension: [
+      { id: 'longitude', unit: '\u00b0', geographic: true },
+      { id: 'latitude', unit: '\u00b0', geographic: true },
+    ],
+  },
+}
+// The engine lists names and units, but not the JSON scalar types.
+const types: Record<string, ValueSpec['type']> = {
+  'FunctionSignalSource.Fr': 'text',
+  'FunctionSignalSource.Fi': 'text',
+  'Esdc1a.Spdmlt': 'flag',
+  'Esdc1a.UEL': 'integer',
+  'Esdc1a.exclim': 'flag',
+  'Reecb.PfFlag': 'flag',
+  'Reecb.VFlag': 'flag',
+  'Reecb.QFlag': 'flag',
+  'Reecb.Pqflag': 'flag',
+  'Regca.sL': 'flag',
+  'Repca.VcompFlag': 'flag',
+  'Repca.RefFlag': 'flag',
+  'Repca.Freqflag': 'flag',
+}
+function component(spec: z.infer<typeof model>): ClassSpec {
+  const name = spec.class
+  return {
+    name,
+    label: name,
+    params: spec.parameters.map((p) => ({
+      id: p.name,
+      unit: p.units,
+      type: types[name + '.' + p.name] ?? 'real',
+    })),
+    outputs: spec.monitors.map((p) => ({ id: p.name, unit: p.units })),
+    ports: [
+      ...spec.buses.map(({ name }) => ({
+        name,
+        kind: 'bus' as const,
+        direction: 'both' as const,
+        required: true,
+      })),
+      ...spec.inputs.map(({ name }) => ({
+        name,
+        kind: 'signal' as const,
+        direction: 'in' as const,
+      })),
+      ...spec.outputs.map(({ name }) => ({
+        name,
+        kind: 'signal' as const,
+        direction: 'out' as const,
+      })),
+    ],
+    ...(name === 'Branch' && {
+      extension: [
+        { id: 'xfmr', type: 'flag' },
+        { id: 'capacitor', type: 'flag' },
+        { id: 'polyline', type: 'route', geographic: true },
+      ],
+    }),
+  }
+}
+export const catalog = catalogOf({ ...structural, classes: components.map(component) })

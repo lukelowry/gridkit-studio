@@ -1,12 +1,8 @@
-/** What a case records: each element's `mon` list and the case's `monitors`. GridKit writes a
- *  column for every listed output, so the lists define everything a run records. */
-
+import type { Case, Table } from '../model/case.js'
+import { STEP_RECORDS, Turns } from '../model/turns.js'
 import { text } from '../platform/bytes.js'
-import type { Summary } from '../shared/messages.js'
-import type { Sink } from '../shared/study.js'
-import type { Case, Table } from './case.js'
+import type { Summary } from '../protocol/messages.js'
 import type { Shape } from './definition.js'
-import { STEP_RECORDS, Turns } from './turns.js'
 
 /** GridKit's name for output `field` of `table`: its label, which differs from the field name when
  *  the field was renamed to avoid a clash. */
@@ -19,7 +15,7 @@ export function outputName(table: Table, field: string): string {
  *  reads it, and exact for a device. */
 const monKey = (shape: Shape, name: string) => (shape.kind === 'bus' ? name.toLowerCase() : name)
 
-/** Per type, how many elements list each output, and the monitor GridKit writes to. */
+/** Per type, how many elements list each output. */
 export async function recordingOf(
   kase: Case,
   signal = AbortSignal.any([]),
@@ -51,21 +47,5 @@ export async function recordingOf(
       if (count) (listed[shape.type] ??= {})[field] = count
     }
   }
-  const monitor = monitorOf(kase)
-  return { listed, anything, ...(monitor && { monitor }) }
-}
-
-/** The CSV file GridKit writes samples to, by parseStudyData's rule: the last comma-separated CSV
- *  monitor. A monitor without a file name leaves the choice to the solver file. */
-function monitorOf(kase: Case): Sink | undefined {
-  const monitors = kase.member('monitors')
-  if (!monitors) return undefined
-  const sinks: unknown = JSON.parse(text(kase.file, monitors.value, monitors.end))
-  if (!Array.isArray(sinks)) return undefined
-  let file = ''
-  for (const sink of sinks) {
-    const { file_name: name, format, delim = ',' } = (sink ?? {}) as Record<string, unknown>
-    if (/^csv$/i.test(String(format)) && delim === ',') file = typeof name === 'string' ? name : ''
-  }
-  return file ? { file } : undefined
+  return { listed, anything }
 }

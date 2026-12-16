@@ -3,8 +3,8 @@
 
 import * as vscode from 'vscode'
 
-import { display } from '../shared/cells.js'
-import { CASE_FILE, viewId } from '../shared/ids.js'
+import { display } from '../protocol/cells.js'
+import { isDocument, viewId } from '../protocol/ids.js'
 import type { Commands } from './commands.js'
 
 function networkColumn(uri: string): vscode.ViewColumn | undefined {
@@ -25,11 +25,12 @@ export function registerElements({ studio, registrations, command, focus, values
       // macOS matches only the last extension, so a `.case.json` filter would disable every case.
       const [selected] =
         (await vscode.window.showOpenDialog({
-          filters: { 'GridKit case': ['json'] },
+          filters: { 'GridKit case or solver': ['json'] },
           canSelectMany: false,
         })) ?? []
       if (!selected) return
-      if (!CASE_FILE.test(selected.path)) throw new Error('Choose a .case.json file.')
+      if (!isDocument(selected.toString()))
+        throw new Error('Choose a .case.json or .solver.json file.')
       await vscode.commands.executeCommand('vscode.openWith', selected, viewId('network'))
     }),
   )
@@ -44,8 +45,8 @@ export function registerElements({ studio, registrations, command, focus, values
       )
       if (element) session.select(element)
     })
-  for (const id of ['openCasePanel', 'revealInCasePanel'] as const)
-    command(id, ({ session, element }) => focus(session, 'case', element))
+  for (const id of ['openDataPanel', 'revealInDataPanel'] as const)
+    command(id, ({ session, element }) => focus(session, 'data', element))
   command('openMonitor', ({ session }) => focus(session, 'monitor'))
   // Opens the JSON at the element in context and its field, or at the start without an element.
   command('showJson', ({ session, element, field }) =>

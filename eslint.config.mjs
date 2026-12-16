@@ -46,7 +46,7 @@ export default [
     rules: { 'no-restricted-syntax': ['error', ONLY, REGISTERS] },
   },
   {
-    files: ['src/extension/studio.ts'],
+    files: ['src/workspace/studio.ts'],
     rules: { 'no-restricted-syntax': ['error', ONLY, NOTIFIES] },
   },
   {

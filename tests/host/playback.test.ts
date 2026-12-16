@@ -28,8 +28,7 @@ suite('Playback', () => {
         ['time', ...buses.map((bus) => `Bus_${bus.name}_Vm`)].join(',') + '\n' + rows.join(''),
       ),
     )
-    const { session } = host
-    await session.load(csv.fsPath)
+    const session = await host.showSamples(csv)
     await until(() => session.results?.growing === false, 'the file read')
     const { transport } = session
     /** Runs `command` and returns the playhead time rounded to the sample interval. */

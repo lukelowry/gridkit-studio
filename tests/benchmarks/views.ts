@@ -1,5 +1,5 @@
 /** Per-case view benchmarks inside VS Code: first frames and interaction latency, plus a 1 s live
- *  simulation, playback, plots and export when GridKit is available. Read by compare.mjs. */
+ *  simulation, playback, plots and export. Read by compare.mjs. */
 
 import assert from 'node:assert/strict'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
@@ -8,8 +8,8 @@ import { join } from 'node:path'
 import type { Frame } from 'playwright-core'
 import * as vscode from 'vscode'
 
-import type { ViewKind } from '../../src/shared/messages.js'
-import { monitorWith } from '../../src/shared/monitors.js'
+import type { ViewKind } from '../../src/protocol/messages.js'
+import { monitorWith } from '../../src/protocol/monitors.js'
 import {
   idle,
   pause,
@@ -24,10 +24,10 @@ import {
 
 /** Cases by bus count; compare.mjs reports time per bus across them. */
 const CASES = [
-  ['cases/IEEE39.case.json', 39],
-  ['cases/WECC240.case.json', 243],
-  ['cases/ACTIVSg2000.case.json', 2000],
-  ['cases/ACTIVSg10k.case.json', 10000],
+  ['cases/IEEE39/IEEE39.case.json', 39],
+  ['cases/WECC240/WECC240.case.json', 243],
+  ['cases/ACTIVSg2000/ACTIVSg2000.case.json', 2000],
+  ['cases/ACTIVSg10k/ACTIVSg10k.case.json', 10000],
 ] as const
 const RUNS = 5
 const EXPORTS = 3
@@ -53,7 +53,7 @@ type Stats = Record<(typeof SIZE)[number] | 'frames', number> & {
   complete: boolean
   covered: boolean
   at: number
-  windows: { span?: readonly [number, number] }[]
+  recordings: number
 }
 type Plot = { frames: number; at?: number; instances: number; complete: boolean; visible: boolean }
 /** Keeps work independent of timing: no easing or motion (VS Code's reduceMotion is set too). */
@@ -180,16 +180,15 @@ export async function run() {
   for (const [key, value] of Object.entries(STILL)) await settings.update(key, value, global)
   const workbench = vscode.workspace.getConfiguration('workbench')
   await workbench.update('reduceMotion', 'on', global)
-  const gridkit = await bench.gridkit()
   /** compare.mjs only compares runs on the same GridKit build. */
-  const build = gridkit ? await bench.gridkitBuild() : undefined
+  const build = await bench.gridkitBuild()
   await simpleDialog(true)
   try {
     for (const [path, buses] of CASES) {
       console.log(`Benchmarking ${path}`)
       const size = `${buses} buses`
       let network!: Frame
-      let uri!: vscode.Uri
+      const uri = await bench.copyCase(path)
       const canaries = (timings[`machine ${size} > canary`] = [canary()])
 
       // ── Network ──
@@ -198,7 +197,7 @@ export async function run() {
       for (let i = 0; i < RUNS; i++) {
         await vscode.commands.executeCommand('workbench.action.closeAllEditors')
         const start = performance.now()
-        ;({ uri, network } = await bench.openCase(path))
+        network = await bench.open(uri)
         firstFrames.push(performance.now() - start)
         pageFirstFrames.push(
           await network.evaluate<number>(
@@ -207,7 +206,7 @@ export async function run() {
         )
       }
       const key = uri.toString()
-      const session = bench.studio.get(key)!
+
       const summary = () => bench.studio.state(key).summary!
       // From the command until the view settles, and from page boot to the page's own first frame.
       timings[`network ${size} > first frame`] = firstFrames
@@ -234,7 +233,7 @@ export async function run() {
           ...SIZE.map((counter) => [counter, last[counter]]),
         ])
       }
-      const field = { table: 'Bus', field: 'init.Vr' }
+      const field = { table: 'Bus', field: 'params.kv' }
       await measure('restyle', (i) =>
         bench.studio.get(key)!.map(field, i % 2 ? [] : ['vertexColor']),
       )
@@ -244,8 +243,7 @@ export async function run() {
       })
       await measure('labels', (i) => settings.update('network.labels', i % 2 === 1, global))
       await settings.update('network.labels', true, global)
-      // The map draws only under a geographic case, the one kind Globe is enabled for.
-      if (await network.getByRole('button', { name: 'Globe', exact: true }).isEnabled()) {
+      if (summary().definition.drawing.geographic) {
         await measure('map', (i) =>
           settings.update('map.basemap', i % 2 === 1 ? 'naturalEarth' : 'none', global),
         )
@@ -263,9 +261,9 @@ export async function run() {
 
       // An external edit to the case file, timed until the Network draws the reread case.
       const file = await readFile(uri.fsPath, 'utf8')
-      const voltage = JSON.parse(file).buses[0].init.Vr as number
+      const voltage = JSON.parse(file).buses[0].params.kv as number
       const withVoltage = (value: number) =>
-        file.replace(/("Vr":\s*)-?\d+(\.\d+)?([eE][-+]?\d+)?/, `$1${value}`)
+        file.replace(/("kv":\s*)-?\d+(\.\d+)?([eE][-+]?\d+)?/, `$1${value}`)
       let read = summary().version
       await time(`network ${size} > file changed`, RUNS, {
         ready: async () => {
@@ -292,21 +290,21 @@ export async function run() {
         },
       })
       await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(file))
-      await bench.studio.files.read(key)
+      await bench.studio.files.reload(key)
       await settle(() => !bench.studio.state(key).stale, path + ' reads as written')
 
-      // ── Case panel ──
+      // ── Data panel ──
       const counts = summary().counts
       const rows = (count: number) => `table[aria-rowcount="${count + 1}"]`
       // The panel's page is disposed when hidden, so each open loads it again.
       let table!: Frame
-      await time(`case ${size} > open`, RUNS, {
+      await time(`data ${size} > open`, RUNS, {
         ready: async () => {
           await vscode.commands.executeCommand('workbench.action.closePanel')
           await pause(300)
         },
-        act: () => vscode.commands.executeCommand('gridkitStudio.openCasePanel', uri),
-        done: async () => (table = await viewShowing('case', rows(counts.Bus!))),
+        act: () => vscode.commands.executeCommand('gridkitStudio.openDataPanel', uri),
+        done: async () => (table = await viewShowing('data', rows(counts.Bus!))),
       })
       // Switch between Bus and the next largest type.
       const [other] = Object.entries(counts)
@@ -314,17 +312,19 @@ export async function run() {
         .sort((a, b) => b[1] - a[1])
       const choose = (type: string) => bench.studio.get(key)!.setTable({ type })
       if (other)
-        await time(`case ${size} > change type`, 2 * RUNS, {
+        await time(`data ${size} > change type`, 2 * RUNS, {
           act: (i) => choose(i % 2 ? 'Bus' : other[0]),
           done: (i) =>
             table.locator(rows(i % 2 ? counts.Bus! : other[1])).waitFor({ timeout: 60_000 }),
         })
-      await time(`case ${size} > filter`, 2 * RUNS, {
+      await time(`data ${size} > filter`, 2 * RUNS, {
         act: (i) =>
-          bench.studio.get(key)!.setTable({ filter: i % 2 ? undefined : 'no name holds this' }),
+          bench.studio
+            .get(key)!
+            .setTable({ equal: i % 2 ? undefined : { field: 'params.kv', value: -1 } }),
         done: (i) => table.locator(rows(i % 2 ? counts.Bus! : 0)).waitFor({ timeout: 60_000 }),
       })
-      await time(`case ${size} > page`, 2 * RUNS, {
+      await time(`data ${size} > page`, 2 * RUNS, {
         ready: async (i) => {
           const from = table.locator(`.cell[data-row="${i % 2 ? counts.Bus! - 1 : 0}"]`).first()
           await from.focus()
@@ -335,14 +335,15 @@ export async function run() {
           table.locator(`.cell[data-row="${i % 2 ? 0 : counts.Bus! - 1}"]:focus`).waitFor(),
       })
 
-      if (!gridkit) continue
-
       // ── One second of live simulation ──
       await bench.record('Bus', ['Vm'], uri)
       const solver = await bench.writeSolver(RUN, uri)
+      const opened = await bench.openSolver(solver)
+      network = opened.network
+      const session = opened.session
       session.showMonitor(VM)
       session.map(VM, ['vertexColor'])
-      await vscode.commands.executeCommand('gridkitStudio.openMonitor', uri)
+      await vscode.commands.executeCommand('gridkitStudio.openMonitor', solver)
       // Wait for this case's empty Monitor, not the previous case's.
       const monitor = await viewShowing('monitor', '.monitor .c-empty')
       await countMessages(network)
@@ -353,13 +354,13 @@ export async function run() {
       const runResults = () => (thisRun() ? session.results : undefined)
       const started = performance.now()
       const since = () => performance.now() - started
-      bench.explorer('Run Dynamic Simulation', solver)
+      bench.explorer('Run DynamicSimulation', solver)
       const [sampled, mapped, plottedLive] = await Promise.all([
         settle(() => (runResults()?.frames ?? 0) > 0, 'the first sample', 300_000).then(since),
         settle(
           async () => {
             const drawn = await stats<Stats>(network)
-            return drawn?.complete && drawn.covered && drawn.windows.some((window) => window.span)
+            return drawn?.complete && drawn.covered && drawn.recordings > 0
           },
           'the Network to draw the first mapped sample',
           300_000,
@@ -413,11 +414,11 @@ export async function run() {
       }
       await playback('frame')
       // A selected bus is highlighted in the Network and fades the other traces in the Monitor.
-      bench.studio.get(key)!.select({ table: 'Bus', id: bus })
+      session.select({ table: 'Bus', id: bus })
       await steady(monitor)
       await playback('frame, selected')
       replay.dispose()
-      bench.studio.get(key)!.select()
+      session.select()
       const at = (i: number) => span[0] + SEEKS[i]! * (span[1] - span[0])
       await time(`playback ${size} > seek`, SEEKS.length, {
         ready: async () => ({
@@ -515,7 +516,7 @@ export async function run() {
       })()`)
       await time(`monitor ${size} > select`, RUNS, {
         ready: async () => {
-          bench.studio.get(key)!.select()
+          session.select()
           await settle(() => session.selection === undefined, 'nothing selected')
         },
         act: () =>
@@ -529,7 +530,7 @@ export async function run() {
       canaries.push(canary())
 
       // ── Video export ──
-      await vscode.commands.executeCommand('gridkitStudio.exportVideo', uri)
+      await vscode.commands.executeCommand('gridkitStudio.exportVideo', solver)
       const exporter = await viewShowing(
         'export',
         '[data-testid="export-start"]:not([aria-disabled="true"])',
@@ -570,7 +571,7 @@ export async function run() {
       work[`export ${size} > network 1 s at 720p`] = {
         bytes: (await stat(video(EXPORTS - 1).fsPath)).size,
       }
-      bench.studio.get(key)!.select()
+      session.select()
     }
     const output = join(process.env.GRIDKIT_TEST_OUTPUT!, 'bench')
     await mkdir(output, { recursive: true })

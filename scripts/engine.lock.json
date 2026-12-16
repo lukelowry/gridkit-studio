@@ -1,0 +1,26 @@
+{
+  "revision": "b12ae10e91f2f4e2e63d1af82ee3820f60208c77",
+  "versions": {
+    "GridKit": "develop @ b12ae10",
+    "SUNDIALS": "7.8.0",
+    "SuiteSparse": "7.6.1"
+  },
+  "files": {
+    "component-manifest.json": "3b6199e8cd5dfa42eeda26ef64dd4920262f6c67e603e38452a59b719799f7e1",
+    "DynamicSimulation.mjs": "69967748f14e2a0664fb80810d02046e9d8bdcbba67c8443ecc6d16a1eb9a284",
+    "DynamicSimulation.wasm": "c491d704e85b4049eb08a67691b2e1cfead0632282e0e7c3240ed44fa739618f",
+    "versions.json": "a8acd4a3bc53f749a46e566fc55c0832a9edad4277c8b3413802c631e41427f9",
+    "licenses/Emscripten/LICENSE": "620a78084fc7ca97c0b5dea9abf891f3ffcadfdbf305276f099c9c4e12fc1d86",
+    "licenses/GridKit/LICENSE": "5d5fc152656910b1c7007140910002db10ba3bca52436bf12fa86528d8908c4f",
+    "licenses/GridKit/magic-enum.txt": "bd227b8a5586dc73012262abfc0fc4eb84c2a91ad3f93b3591f8148fe17324d3",
+    "licenses/GridKit/nlohmann-json.txt": "46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603",
+    "licenses/GridKit/NOTICE": "9a065b57739a1000fdef48f5c06a6addf4a9f06bd7ff0031aa4d4d5d03c01750",
+    "licenses/SuiteSparse/AMD.txt": "e50fdd9a587f4860ce1d503b94576bfff47bccc421f758d1bdc8706c8cd36108",
+    "licenses/SuiteSparse/BTF.txt": "56ba8d575568e117c26a525dc0b7ccd99950cf8d9a4fe27d21e90616d9e046e7",
+    "licenses/SuiteSparse/COLAMD.txt": "0e92b7bb3e216b8a4d1357b3d828043a4f758f762b2abc30b3440cf78063f80f",
+    "licenses/SuiteSparse/KLU.txt": "10cac083b3e0dea2a2e1eacbbd4c8ebc989ce6855903db633239840cd7a33482",
+    "licenses/SuiteSparse/LICENSE.txt": "8a1a423e01f2c27e0b6e182236962cf42a28a4048c4ec4f7f40dc5cf0424b8d3",
+    "licenses/SUNDIALS/LICENSE": "d83f244e1bef3d00a88d043d37d9cd2493c7aa19c9fbf35a837b310e867897a6",
+    "licenses/SUNDIALS/NOTICE": "5cb9c6b0ca7c09b26fe2d1f9ef45231086c9ea2cdb32eb5f9dce7012e2364bc2"
+  }
+}

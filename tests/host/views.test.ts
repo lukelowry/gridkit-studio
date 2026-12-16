@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { setup, suite, suiteSetup, test } from 'mocha'
 import * as vscode from 'vscode'
 
-import { menuContext } from '../../src/shared/menus.js'
+import { menuContext } from '../../src/protocol/menus.js'
 import { type Bench, bench, until } from './studio.js'
 
 suite('Views', () => {
@@ -18,13 +18,14 @@ suite('Views', () => {
   setup(() => host.reset())
 
   test('follow the case of the canvas in front, and the case a command names', async () => {
-    const other = await host.copy('cases/TwoArea.case.json')
+    const other = await host.copy('cases/TwoArea/TwoArea.case.json')
     await vscode.commands.executeCommand('vscode.openWith', other, 'gridkitStudio.network')
     await until(() => host.studio.active === other.toString(), 'TwoArea followed')
     await vscode.commands.executeCommand('vscode.openWith', host.uri, 'gridkitStudio.network')
     await until(() => host.studio.active === host.key, 'IEEE39 followed')
-    await vscode.commands.executeCommand('gridkitStudio.openCasePanel', other)
+    await vscode.commands.executeCommand('gridkitStudio.openDataPanel', other)
     await until(() => host.studio.active === other.toString(), 'the case the command names')
+    await host.settled(other)
     assert.equal(host.studio.state(other.toString()).summary?.name, 'TwoArea')
   })
 
@@ -37,9 +38,45 @@ suite('Views', () => {
       await new Promise((resolve) => setTimeout(resolve, cycle % 4))
       host.studio
         .get(host.key)
-        ?.map({ table: 'Bus', field: 'init.Vr' }, cycle % 2 ? ['vertexColor'] : [])
+        ?.map({ table: 'Bus', field: 'params.kv' }, cycle % 2 ? ['vertexColor'] : [])
       await closing
     }
+    assert.deepEqual(host.takeErrors(), [])
+  })
+
+  test('refreshes State and partition colors on edits in the same directory', async () => {
+    const file = (suffix: string) =>
+      vscode.Uri.joinPath(host.uri, '..', 'study.' + suffix + '.json')
+    const solver = file('solver')
+    await host.write('{"buses":[{"number":1}]}', file('case'))
+    await host.write('{"buses":{"1":{"Vr":1,"Vi":0}}}', file('state'))
+    await host.write('{"name":"A","internal":[1]}', file('partition'))
+    await host.write(
+      JSON.stringify({
+        tmax: 1,
+        events: [],
+        system_model_file: 'study.case.json',
+        state_file: 'study.state.json',
+        partition_file: 'study.partition.json',
+      }),
+      solver,
+    )
+    const session = await host.follow(solver)
+    const summary = () => host.studio.files.get(session.uri)?.summary
+    session.setTable({ section: 'state', type: 'Bus' })
+    assert.equal(session.table.section, 'state')
+    assert.equal(session.mappings.vertexColor?.field, 'partition.group')
+    await host.write('{}', file('state'))
+    await until(() => session.table.section === 'model', 'empty state returns to Model')
+    await host.write('{"name":"B","internal":[1]}', file('partition'))
+    await until(
+      () =>
+        summary()
+          ?.definition.tables.find((t) => t.name === 'Bus')
+          ?.fields.find((f) => f.name === 'partition.group')?.categories?.[0] === 'B',
+      'updated partition label',
+    )
+    assert.equal(summary()?.warning, undefined)
     assert.deepEqual(host.takeErrors(), [])
   })
 
@@ -50,10 +87,10 @@ suite('Views', () => {
     await host.write(JSON.stringify(source))
     await host.settled()
     const field = { table: 'Bus', field: 'extension.weight' }
-    const kept = { table: 'Bus', field: 'init.Vr' }
+    const kept = { table: 'Bus', field: 'params.kv' }
     host.session.map(field, ['vertexColor'])
     host.session.map(kept, ['vertexSize'])
-    host.session.setTable({ type: 'Bus', columns: { Bus: ['name', field.field] } })
+    host.session.setTable({ type: 'Bus', columns: { 'model:Bus': ['name', field.field] } })
     host.session.setTable({ order: { field: field.field, direction: 'descending' } })
     assert.deepEqual(host.session.mappings, { vertexColor: field, vertexSize: kept })
     await host.write(host.text)
@@ -72,7 +109,7 @@ suite('Views', () => {
     const menu = menuContext(summary, {
       uri: host.key,
       version: summary.version,
-      origin: 'case',
+      origin: 'data',
       element: exciter,
     })
     const keys = { ...host.keys(), ...menu }
@@ -86,6 +123,9 @@ suite('Views', () => {
 
   test('list a monitor per recorded signal, shown, split and stepped through as terminals are', async () => {
     await host.recordOnly('Bus', ['Vm', 'Va'])
+    assert.equal(host.session.monitors.length, 0)
+    await host.writeSolver({ tmax: 0.05, dt_monitor: 0.01, events: [] })
+    await host.run()
     const { session } = host
     const fields = (monitors: readonly { field: string }[]) => monitors.map(({ field }) => field)
     await until(() => session.monitors.length === 2, 'a monitor per recorded signal')

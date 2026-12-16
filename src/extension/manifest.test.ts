@@ -13,9 +13,9 @@ import {
   PREFIX,
   viewId,
   VIEWS,
-} from '../shared/ids.js'
-import { menuContext, targetOf } from '../shared/menus.js'
-import { validateSettings } from '../shared/settings.js'
+} from '../protocol/ids.js'
+import { menuContext, targetOf } from '../protocol/menus.js'
+import { validateSettings } from '../protocol/settings.js'
 
 /** A definition covering every class in the bundled catalog. */
 const definition = definitionsOf([...catalog.shapes.values()])
@@ -45,16 +45,82 @@ describe('the manifest', () => {
     const menus = new Menus(JSON.parse(await readFile('package.json', 'utf8')) as Manifest)
     // Webview menus carry the same keys whatever they were opened on.
     const given = new Set(
-      Object.keys(menuContext({ definition }, { uri: '', version: 0, origin: 'case' })),
+      Object.keys(menuContext({ definition }, { uri: '', version: 0, origin: 'data' })),
     )
     // Other clauses read the keys Studio sets and VS Code's own.
     const set = new Set([...CONTEXT_KEYS.map(contextKey), ...VSCODE_KEYS])
     for (const { place, when } of menus.clauses()) {
       expect(() => evaluateWhen(when, {}), place + ': ' + when).not.toThrow()
-      const known = place === 'webview/context' ? given : set
+      const known = place === 'webview/context' ? new Set([...given, 'webviewId']) : set
       for (const key of contextKeysIn(when)) expect(known, `${key} in "${when}"`).toContain(key)
     }
   })
+  it('groups the camera controls under More Actions for the Network editor only', async () => {
+    const manifest = JSON.parse(await readFile('package.json', 'utf8'))
+    const menus = new Menus(manifest)
+    const keys = { activeCustomEditorId: viewId('network'), [contextKey('caseReady')]: true }
+    expect(manifest.contributes.submenus).toContainEqual({
+      id: 'gridkitStudio.projection',
+      label: 'Projection',
+    })
+    expect(manifest.contributes.menus['editor/title']).toContainEqual(
+      expect.objectContaining({ submenu: 'gridkitStudio.projection', group: '0_camera@1' }),
+    )
+    expect(menus.offered('editor/title', {})).toEqual([])
+    const active = { ...keys, [contextKey('hasCase')]: true, [contextKey('hasSamples')]: true }
+    const editor = menus.offered('editor/title', active).map((item) => item.command)
+    for (const id of ['openDataPanel', 'openMonitor', 'exportVideo', 'exportImage'] as const)
+      expect(editor).not.toContain(commandId(id))
+    for (const id of ['openMonitor', 'exportVideo'] as const) {
+      expect(menus.enabled(commandId(id), keys)).toBe(false)
+      expect(menus.enabled(commandId(id), active)).toBe(true)
+    }
+    const network = {
+      webviewId: viewId('network'),
+      ...menuContext({ definition }, { uri: '', version: 1, origin: 'network' }),
+    }
+    expect(menus.find('webview/context', 'Export Image', network).command).toBe(
+      commandId('exportImage'),
+    )
+    expect(
+      menus
+        .offered('webview/context', { ...network, 'gridkitStudio.element': true })
+        .map((item) => item.command),
+    ).not.toContain(commandId('exportImage'))
+    for (const label of ['Flat', 'Tilt', 'Globe', 'Toggle Orbit', 'Fit All']) {
+      const action = menus.find('editor/title', label, keys)
+      expect(action.group).not.toMatch(/^(navigation|1_run)(@|$)/)
+    }
+    expect(menus.enabled(commandId('projectGlobe'), keys)).toBe(false)
+    expect(
+      menus.enabled(commandId('projectGlobe'), { ...keys, [contextKey('geographic')]: true }),
+    ).toBe(true)
+    for (const label of ['Network Mappings', 'Network Scales'])
+      expect(menus.find('editor/title', label, keys).group).toMatch(/^navigation@/)
+  })
+
+  it('puts element selection on the Data filter button', async () => {
+    const manifest = JSON.parse(await readFile('package.json', 'utf8')) as Manifest
+    const menus = new Menus(manifest)
+    const keys = { view: viewId('data'), [contextKey('caseReady')]: true }
+    expect(menus.find('view/title', 'Filter by Element Type', keys)).toMatchObject({
+      command: commandId('chooseElementType'),
+      group: 'navigation@1',
+    })
+    expect(
+      menus.offered('view/title', { ...keys, view: viewId('monitor') }).map((item) => item.command),
+    ).not.toContain(commandId('chooseElementType'))
+  })
+
+  it('opens Data from the source file for both models and solvers', async () => {
+    const menus = new Menus(JSON.parse(await readFile('package.json', 'utf8')) as Manifest)
+    for (const place of ['explorer/context', 'editor/context'])
+      for (const resourceFilename of ['case.case.json', 'study.solver.json'])
+        expect(menus.find(place, 'Open Data Panel', { resourceFilename }).command).toBe(
+          commandId('openDataPanel'),
+        )
+  })
+
   it('offers Split on a monitor not shown, and Unsplit on one shown beside others', () => {
     const [vm, va] = [
       { table: 'Bus', field: 'Vm' },
@@ -97,7 +163,8 @@ describe('the manifest', () => {
         [contextKey('hasSamples')]: true,
       })
       .map((each) => each.command)
-    expect(list([vm])).toContain(commandId('newMonitor'))
+    expect(title).toContain(commandId('traceScales'))
+    expect(title).toContain(commandId('traceMappings'))
     for (const command of list([vm])) expect(title).toContain(command)
     // Split, as in the title bar, only while the Monitor lists a monitor it does not show.
     expect(list([vm])).toContain(commandId('splitMonitor'))
@@ -141,11 +208,15 @@ describe('the manifest', () => {
     const target = {
       uri: 'file:///a.case.json',
       version: 42,
-      origin: 'case' as const,
+      origin: 'data' as const,
       element: { table: 'GenClassical', id: 'one' },
       field: { table: 'GenClassical', field: 'ports.pmech' },
     }
     const context = menuContext(summary, target)
+    expect(context['gridkitStudio.sampled']).toBe(false)
+    expect(menuContext(summary, target, { listed: [target.field] })['gridkitStudio.sampled']).toBe(
+      true,
+    )
     expect(targetOf(context)).toEqual(target)
     expect(context['gridkitStudio.scope']).toBe('value')
     // An element right-clicked in the Network targets the element alone.
@@ -155,7 +226,7 @@ describe('the manifest', () => {
     })
     // A numeric field of a type the Network draws is mappable, and reports whether it is mapped.
     const kv = { table: 'Bus', field: 'params.kv' }
-    const column = { uri: target.uri, version: 42, origin: 'case' as const, field: kv }
+    const column = { uri: target.uri, version: 42, origin: 'data' as const, field: kv }
     expect(menuContext(summary, column)).toMatchObject({
       'gridkitStudio.scope': 'column',
       'gridkitStudio.mappable': true,

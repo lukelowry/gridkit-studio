@@ -1,12 +1,10 @@
 /** The worker's GridKit runs and results files. Several results ids may share one file, idle files
  *  stay cached, and committed stores outlive the worker. */
 
-import { type Case, simulate, sweepOrphans } from '../gridkit/index.js'
-import { solverLine } from '../gridkit/solver.js'
+import type { Case } from '../model/case.js'
 import { stat } from '../platform/files.js'
 import { basename } from '../platform/path.js'
-import { closed, PROGRESS_MS, ResultCache, ResultsFile, stampOf, Stores } from '../results/index.js'
-import { defect, detail, failedWith, message, quiet } from '../shared/errors.js'
+import { defect, detail, failedWith, message, quiet } from '../protocol/errors.js'
 import type {
   Results,
   ResultsLayout,
@@ -14,23 +12,28 @@ import type {
   Run,
   WorkerApi,
   WorkerOptions,
-} from '../shared/messages.js'
-import type { Handlers } from '../shared/rpc.js'
+} from '../protocol/messages.js'
+import type { Handlers } from '../protocol/rpc.js'
+import { ResultCache } from '../solver/results/cache.js'
+import { closed, ResultsFile } from '../solver/results/file.js'
+import { PROGRESS_MS } from '../solver/results/limits.js'
+import { stampOf } from '../solver/results/stamp.js'
+import { Stores } from '../solver/results/store.js'
+import { sweepOrphans } from '../solver/runtime.js'
+import { simulate } from '../solver/simulation.js'
 import { send } from './serve.js'
-
-/** Run output logged per LOG_MS, besides errors. The rest are only counted. */
-const LOG_LINES = 100
-const LOG_CHARS = 64 << 10
-const LOG_MS = 1000
 
 export function resultsFiles(
   options: WorkerOptions,
-  latest: (revision: Revision) => { readonly kase: Case },
+  latest: (revision: Revision) => {
+    readonly kase: Case
+    readonly summary: import('../protocol/messages.js').Summary
+  },
 ) {
   const cache = new ResultCache(options.cacheBytes)
   const stores = new Stores(options.store)
   // A failed sweep surfaces in the next create or find.
-  stores.sweep(options.saved).catch(() => {})
+  stores.sweep().catch(() => {})
   if (options.runs) void sweepOrphans(options.runs)
 
   const resultsById = new Map<string, ResultsFile>()
@@ -134,39 +137,6 @@ export function resultsFiles(
     }
   }
 
-  /** Logs a run's lines at their level. `flush` reports how many were omitted. */
-  function logger(uri: string) {
-    /** Whether GridKit has reported why the run stops. Later errors restate it while unwinding. */
-    let reported = false
-    let window = -Infinity
-    let lines = 0
-    let chars = 0
-    let dropped = 0
-    const flush = () => {
-      if (dropped)
-        send({ kind: 'log', uri, level: 'info', message: `${dropped} solver lines omitted.` })
-      dropped = 0
-    }
-    return {
-      line(text: string) {
-        const line = solverLine(text, reported)
-        if (!line) return
-        reported ||= line.level === 'error'
-        const now = performance.now()
-        if (now - window > LOG_MS) {
-          flush()
-          window = now
-          lines = chars = 0
-        }
-        chars += line.message.length
-        if (line.level === 'error' || (++lines <= LOG_LINES && chars <= LOG_CHARS))
-          send({ kind: 'log', uri, ...line })
-        else dropped++
-      },
-      flush,
-    }
-  }
-
   /** A failure to start throws, and the returned run states how it ended. */
   async function runCase(input: WorkerApi['run']['input'], signal: AbortSignal): Promise<Run> {
     const { kase } = latest(input)
@@ -177,7 +147,6 @@ export function resultsFiles(
       state: 'running',
     }
     runs++
-    const log = logger(input.uri)
     let report: ((now?: boolean) => void) | undefined
     try {
       send({ kind: 'run', run })
@@ -190,8 +159,8 @@ export function resultsFiles(
           report(true)
         },
         progress: () => report?.(),
-        log: log.line,
-        lifecycle: (process) => send({ kind: 'process', run: run.id, process }),
+        log: (line) => send({ kind: 'log', uri: input.uri, ...line }),
+        lifecycle: (pid) => send({ kind: 'process', run: run.id, pid }),
         ...(options.runs && { runs: options.runs }),
       })
       run.state = 'complete'
@@ -208,7 +177,6 @@ export function resultsFiles(
       if (defect(error)) send({ kind: 'log', level: 'error', message: detail(error) })
     } finally {
       runs--
-      log.flush()
       report?.(true)
       // Always send the final state, so the run never appears stuck.
       send({ kind: 'run', run })
@@ -218,11 +186,11 @@ export function resultsFiles(
 
   /** Opens a results file from a loaded copy, a committed store, or the CSV. Resolves once the
    *  first frames are read, and keeps reading until the results close. */
-  async function openResults(
+  async function openRecording(
     { results, path, solver, ...revision }: WorkerApi['open']['input'],
     signal: AbortSignal,
   ): Promise<Results> {
-    const { kase } = latest(revision)
+    const { kase, summary } = latest(revision)
     const now = stampOf(await stat(path, { bigint: true }))
     signal.throwIfAborted()
     const known = [...files].find(
@@ -233,7 +201,12 @@ export function resultsFiles(
         file.current(now),
     )
     if (known) return register(results, known)
-    const reading = { revision, path, ...(solver && { solver }) }
+    const reading = {
+      revision,
+      path,
+      binary: summary.study?.format === 'binary',
+      ...(solver && { solver }),
+    }
     const stored = await stores.find(path, now, kase.version)
     let restored: ResultsFile | undefined
     if (stored) {
@@ -286,7 +259,7 @@ export function resultsFiles(
       const stale = restored !== undefined && failedWith(error, 'results-lost')
       await retire(file, stale)
       if (stale)
-        return openResults({ results, path, ...(solver && { solver }), ...revision }, signal)
+        return openRecording({ results, path, ...(solver && { solver }), ...revision }, signal)
       throw error
     } finally {
       signal.removeEventListener('abort', abandon)
@@ -306,14 +279,14 @@ export function resultsFiles(
     | 'share'
     | 'close'
     | 'configure'
-    | 'frames'
+    | 'recording'
     | 'tile'
     | 'sample'
     | 'step'
     | 'export'
   > = {
     run: runCase,
-    open: openResults,
+    open: openRecording,
     share: async ({ results, as }) => register(as, fileOf(results)),
     // The files themselves belong to the user and stay.
     async close({ results }) {
@@ -324,7 +297,8 @@ export function resultsFiles(
       cache.limit = cacheBytes
       return null
     },
-    frames: (input, signal) => using(input.results, signal, (file, s) => file.frames(input, s)),
+    recording: (input, signal) =>
+      using(input.results, signal, (file, s) => file.recording(input, s)),
     tile: (input, signal) => using(input.results, signal, (file, s) => file.tile(input, s)),
     sample: (input, signal) => using(input.results, signal, (file, s) => file.sample(input, s)),
     step: ({ results, at, direction }, signal) =>

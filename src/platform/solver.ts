@@ -1,30 +1,25 @@
 import { closeSync, mkdirSync, openSync, readSync, statSync, writeSync } from 'node:fs'
-import { lstat, readlink, symlink } from 'node:fs/promises'
-import { dirname, resolve } from 'node:path'
+import { lstat, stat } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { stripVTControlCharacters } from 'node:util'
 
-import { fileKey } from '../results/store.js'
 import { outputPath } from './host.js'
 
 export const cleanLog = stripVTControlCharacters
 export const loadFactory = async (path: string) => (await import(pathToFileURL(path).href)).default
-export async function linkOutput(target: string, alias: string) {
-  target = outputPath(target)
-  alias = outputPath(alias)
-  if (fileKey(alias) === fileKey(target)) return
-  const existing = await lstat(alias).catch((error: NodeJS.ErrnoException) => {
+export async function checkOutput(output: string, inputs: string[]) {
+  // NTFS file IDs can differ only in bits lost by a JavaScript number.
+  const target = await lstat(output, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error
   })
-  if (existing) {
-    if (
-      !existing.isSymbolicLink() ||
-      fileKey(resolve(dirname(alias), await readlink(alias))) !== fileKey(target)
-    )
-      throw new Error(`Study output file is not a link to its monitor: ${alias}`)
-  } else {
-    mkdirSync(dirname(alias), { recursive: true })
-    await symlink(target, alias, 'file')
+  if (!target) return
+  if (!target.isFile()) throw Error('output_file must be a regular file.')
+  for (const input of inputs) {
+    if (/^[a-z][\w+.-]+:/i.test(input)) continue
+    const source = await stat(input, { bigint: true })
+    if (source.ino === target.ino && source.dev === target.dev)
+      throw Error('output_file refers to an input.')
   }
 }
 export async function outputFile(path: string) {

@@ -1,9 +1,9 @@
-import { type Camera, type Placed, Shot, type Video } from 'latkit'
+import type { Camera, Shot } from 'latkit'
 
-import type { TimeRange } from '../../shared/data.js'
-import type { ExportStatus, Framing, VideoView, ViewState } from '../../shared/messages.js'
-import { isRecorded } from '../../shared/monitors.js'
-import type { ExportSettings } from '../../shared/settings.js'
+import type { TimeRange } from '../../protocol/data.js'
+import type { ExportStatus, Framing, VideoView, ViewState } from '../../protocol/messages.js'
+import { isRecorded } from '../../protocol/monitors.js'
+import type { ExportSettings } from '../../protocol/settings.js'
 import { monitorWindow } from '../monitor/plot.js'
 
 /** What the Export view renders, as chosen in it. Unset times follow the Monitor's window and an
@@ -29,9 +29,22 @@ export interface ExportJob {
   readonly settings: ExportSettings
 }
 
+/** Match latkit's H.264 alignment before laying out the views or displaying the size. */
+export function outputSize({
+  format,
+  settings,
+}: Pick<ExportJob, 'format' | 'settings'>): readonly [number, number] {
+  const width = settings['export.width']
+  const height = settings['export.height']
+  return format === 'video' ? [width - (width % 4), height - (height % 2)] : [width, height]
+}
+
 /** The camera that fits what `framing`'s canvas showed into a `width` by `height` picture. Zoom is
  *  log₂ of pixels per unit, so scaling adds to it. */
-export function framed({ camera, size }: Framing, [width, height]: readonly [number, number]) {
+export function framed(
+  { camera, size }: Pick<Framing, 'camera' | 'size'>,
+  [width, height]: readonly [number, number],
+) {
   if (!('zoom' in camera)) return camera
   const scale = Math.min(width / size[0], height / size[1])
   return { ...camera, zoom: camera.zoom + Math.log2(scale) } satisfies Camera
@@ -78,45 +91,27 @@ export function problemOf(job: ExportJob, state: ViewState): string | undefined 
   return undefined
 }
 
-/** Encodes a video of `job` from the `placed` views to `output`. `prepare` loads each time's frames
- *  and moves every view there. */
+/** Render each simulated instant once, including the end of the requested range. */
 export async function exportVideo(
   job: ExportJob,
-  placed: readonly Placed[],
+  shot: Shot,
   output: WritableStream<Uint8Array>,
-  prepare: (at: number, signal: AbortSignal) => Promise<void>,
+  seek: (at: number) => void,
   signal: AbortSignal,
   progress: (status: Omit<ExportStatus, 'name'>) => void,
 ): Promise<void> {
-  const { settings } = job
   const [from, to] = job.timeRange
-  const [width, height, fps] = [
-    settings['export.width'],
-    settings['export.height'],
-    settings['export.frameRate'],
-  ]
+  const [width, height] = shot.size
+  const fps = job.settings['export.frameRate']
   const total = framesOf(job)
-  const bitrate = width * height * fps * settings['export.bitsPerPixel']
-  const shot = new Shot([width, height], {
-    views: placed,
-    scale: settings['export.scale'],
-    capture: 'now',
-  })
-  let video: Video | undefined
-  try {
-    signal.throwIfAborted()
-    video = shot.video({ fps, bitrate, output, signal })
-    for (let frame = 0; frame < total; frame++) {
-      signal.throwIfAborted()
-      await prepare(Math.min(to, from + (frame / fps) * job.rate), signal)
-      signal.throwIfAborted()
-      await video.frame()
-      progress({ done: frame + 1, total })
-    }
-    await video.finish()
-  } catch (error) {
-    if (video) await video.abort(error).catch(() => {})
-    else await output.abort(error).catch(() => {})
-    throw error
-  }
+  const bitrate = width * height * fps * job.settings['export.bitsPerPixel']
+  const video = shot.video({ fps, bitrate, output, signal })
+  await video.record(
+    (time) => {
+      if (video.frames >= total) return false
+      seek(Math.min(to, from + time * job.rate))
+      return true
+    },
+    ({ frames }) => progress({ done: frames, total }),
+  )
 }

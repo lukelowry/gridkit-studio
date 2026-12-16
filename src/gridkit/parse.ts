@@ -1,8 +1,5 @@
 /** Indexes a case's JSON bytes once and decodes columns on demand, keeping unknown members. */
-import { text } from '../platform/bytes.js'
-import type { SourceProblem } from '../shared/errors.js'
-import { problem } from '../shared/errors.js'
-import type { DecodeKind } from './columns.js'
+import type { DecodeKind } from '../model/columns.js'
 import {
   type Builder,
   builder,
@@ -14,7 +11,11 @@ import {
   isId,
   NumericBuilder,
   type TextBuilder,
-} from './columns.js'
+} from '../model/columns.js'
+import { STEP_RECORDS, Turns } from '../model/turns.js'
+import { text } from '../platform/bytes.js'
+import type { SourceProblem } from '../protocol/errors.js'
+import { problem } from '../protocol/errors.js'
 import {
   type ArrayName,
   BUS_CODE,
@@ -28,7 +29,6 @@ import {
   SIGNAL_CODE,
   unknownShape,
 } from './definition.js'
-import { STEP_RECORDS, Turns } from './turns.js'
 
 const QUOTE = 0x22
 const BACKSLASH = 0x5c
@@ -81,43 +81,96 @@ export async function scan(bytes: Uint8Array, signal = AbortSignal.any([])): Pro
   const work = new Turns(signal)
   // Offsets are stored as signed 32-bit integers, with -1 for a missing value.
   if (bytes.length > 0x7fffffff) throw problem('limit', 'A case file must be smaller than 2 GiB.')
-  let i = skipSpace(bytes, 0)
-  expect(bytes, i, OPEN_OBJECT, 'a case object')
-  const members: Member[] = []
-  const repeats: Repeat[] = []
-  const arrays = new Map<ArrayName, Records>()
-  i = skipSpace(bytes, i + 1)
-  while (bytes[i] !== CLOSE_OBJECT) {
-    expect(bytes, i, QUOTE, 'a member name')
-    const start = i
-    const keyEnd = checkString(bytes, i)
-    const name = keyOf(bytes, start, keyEnd)
-    i = skipSpace(bytes, keyEnd)
-    expect(bytes, i, COLON, 'a colon')
-    const value = skipSpace(bytes, i + 1)
-    const array = ARRAYS.find((each) => each === name)
-    let end: number
-    if (array && bytes[value] === OPEN_ARRAY) {
-      const records = { open: value, ...(await recordsFrom(bytes, value + 1, work)) }
-      arrays.set(array, records)
-      end = records.close + 1
-    } else {
-      // A later non-array value replaces the array.
-      if (array) arrays.delete(array)
-      end = checkValue(bytes, value)
+  const chunks = new Map<ArrayName, Records[]>()
+  async function system(startAt: number, depth: number): Promise<Layout> {
+    if (depth > 128) throw problem('limit', 'Too many nested subsystems.')
+    let i = skipSpace(bytes, startAt)
+    expect(bytes, i, OPEN_OBJECT, 'a case object')
+    const members: Member[] = []
+    const repeats: Repeat[] = []
+    const arrays = new Map<ArrayName, Records>()
+    i = skipSpace(bytes, i + 1)
+    while (bytes[i] !== CLOSE_OBJECT) {
+      expect(bytes, i, QUOTE, 'a member name')
+      const start = i
+      const keyEnd = checkString(bytes, i)
+      const name = keyOf(bytes, start, keyEnd)
+      i = skipSpace(bytes, keyEnd)
+      expect(bytes, i, COLON, 'a colon')
+      const value = skipSpace(bytes, i + 1)
+      const array = ARRAYS.find((each) => each === name)
+      let end: number
+      if (array && bytes[value] === OPEN_ARRAY) {
+        const records = { open: value, ...(await recordsFrom(bytes, value + 1, work)) }
+        arrays.set(array, records)
+        end = records.close + 1
+      } else {
+        // A later non-array value replaces the array.
+        if (array) arrays.delete(array)
+        end = checkValue(bytes, value)
+      }
+      const before = members.findIndex((member) => member.name === name)
+      if (before >= 0) {
+        members.splice(before, 1)
+        repeats.push({ type: CASE, row: 0, start, end: keyEnd })
+      }
+      members.push({ name, start, value, end })
+      i = skipSpace(bytes, end)
+      if (bytes[i] === COMMA) i = skipSpace(bytes, i + 1)
+      else if (bytes[i] !== CLOSE_OBJECT) malformed(i, 'a comma or the end of the case')
     }
-    const before = members.findIndex((member) => member.name === name)
-    if (before >= 0) {
-      members.splice(before, 1)
-      repeats.push({ type: CASE, row: 0, start, end: keyEnd })
+    if (!depth && skipSpace(bytes, i + 1) !== bytes.length) malformed(i + 1, 'the end of the file')
+    for (const [key, records] of arrays) {
+      const entries = chunks.get(key) ?? []
+      entries.push(records)
+      chunks.set(key, entries)
     }
-    members.push({ name, start, value, end })
-    i = skipSpace(bytes, end)
-    if (bytes[i] === COMMA) i = skipSpace(bytes, i + 1)
-    else if (bytes[i] !== CLOSE_OBJECT) malformed(i, 'a comma or the end of the case')
+    for (const member of members) {
+      if (member.name === 'monitors')
+        throw problem(
+          'invalid-input',
+          'Declare output_file in the solver and mon on individual records.',
+        )
+      if (member.name === 'header' && bytes[member.value] === OPEN_OBJECT) {
+        const header = JSON.parse(
+          new TextDecoder().decode(bytes.subarray(member.value, member.end)),
+        )
+        validateVersion(header)
+      }
+      if (member.name !== 'subsystems') continue
+      expect(bytes, member.value, OPEN_ARRAY, 'an array of subsystems')
+      const nested = await recordsFrom(bytes, member.value + 1, work)
+      for (const at of nested.starts) await system(at, depth + 1)
+    }
+    return { members, arrays: Object.fromEntries(arrays), repeats }
   }
-  if (skipSpace(bytes, i + 1) !== bytes.length) malformed(i + 1, 'the end of the file')
-  return { members, arrays: Object.fromEntries(arrays), repeats }
+  const root = await system(0, 0)
+  const arrays: Partial<Record<ArrayName, Records>> = {}
+  for (const [key, entries] of chunks) {
+    if (entries.length === 1) {
+      arrays[key] = entries[0]
+      continue
+    }
+    const size = entries.reduce((n, e) => n + e.starts.length, 0)
+    const starts = new Uint32Array(size)
+    const ends = new Uint32Array(size)
+    let offset = 0
+    for (const entry of entries) {
+      starts.set(entry.starts, offset)
+      ends.set(entry.ends, offset)
+      offset += entry.starts.length
+    }
+    arrays[key] = { ...entries[0]!, starts, ends }
+  }
+  return { ...root, arrays }
+}
+
+export function validateVersion(header: Record<string, unknown>) {
+  const { format_version: version, format_revision: revision } = header
+  if (version !== undefined && version !== 0.2)
+    throw problem('invalid-input', 'Unsupported header.format_version. Expected 0.2.')
+  if (revision !== undefined && (!Number.isSafeInteger(revision) || Number(revision) < 0))
+    throw problem('invalid-input', 'Invalid header.format_revision.')
 }
 
 async function recordsFrom(

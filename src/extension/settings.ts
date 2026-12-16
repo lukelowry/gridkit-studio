@@ -1,14 +1,12 @@
-/** Reads Studio's VS Code settings. src/shared/settings.ts defines each setting and its default. */
+/** Reads Studio's VS Code settings. src/protocol/settings.ts defines each setting and its default. */
 
 import * as vscode from 'vscode'
 
-import { PROGRAM } from '../gridkit/index.js'
 import { dirname, resolve } from '../platform/path.js'
-import { PREFIX } from '../shared/ids.js'
-import type { GridKit } from '../shared/messages.js'
+import { PREFIX } from '../protocol/ids.js'
+import type { GridKit } from '../protocol/messages.js'
 import {
   defaults,
-  type DisplaySettings,
   exportDefaults,
   type ExportSettings,
   nearest,
@@ -16,11 +14,12 @@ import {
   type Settings,
   validateSettings,
   type ViewSettings,
-} from '../shared/settings.js'
+} from '../protocol/settings.js'
+import { PROGRAM } from '../protocol/simulation.js'
 
 const MIB = 1 << 20
 
-export const setting = <K extends keyof Settings>(id: K, scope?: vscode.Uri): Settings[K] =>
+const setting = <K extends keyof Settings>(id: K, scope?: vscode.Uri): Settings[K] =>
   vscode.workspace.getConfiguration(PREFIX, scope).get<Settings[K]>(id)!
 
 export const affects = (
@@ -52,10 +51,10 @@ export function cacheBytes(): number {
 }
 
 /** Sets `id` at the most specific level that defines it, else in user settings. */
-export async function setDisplay<K extends keyof DisplaySettings>(
+export async function setExportSetting<K extends keyof ExportSettings>(
   uri: vscode.Uri,
   id: K,
-  value: DisplaySettings[K],
+  value: ExportSettings[K],
 ): Promise<void> {
   const configuration = vscode.workspace.getConfiguration(PREFIX, uri)
   const set = configuration.inspect(id)

@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import type { Frame } from 'playwright-core'
 import * as vscode from 'vscode'
 
-import type { Field } from '../../src/shared/document.js'
-import type { Channel } from '../../src/shared/mappings.js'
+import type { Field } from '../../src/protocol/document.js'
+import type { Channel } from '../../src/protocol/mappings.js'
 import { idle, pause, type Solver, type TestHost, testHost, until, visible, VM } from './harness.js'
 
 const ROOT = process.env.GRIDKIT_TEST_ROOT!
@@ -18,16 +18,22 @@ const KV = { table: 'Bus', field: 'params.kv' } as const
 const NOTCHES_IN = 4
 
 /** Writes `solver` beside the case, runs it from the Explorer menu, and waits for completion. */
-async function simulate(bench: TestHost, uri: vscode.Uri, solver: Solver): Promise<void> {
-  const session = bench.studio.get(uri.toString())!
+async function simulate(bench: TestHost, uri: vscode.Uri, solver: Solver) {
+  const file = await bench.writeSolver(solver, uri)
+  const { session, network } = await bench.openSolver(file)
+  session.map(
+    VM,
+    uri.toString() === bench.uri.toString() ? ['vertexColor'] : ['vertexColor', 'vertexHeight'],
+  )
   const previous = session.run?.id
-  bench.explorer('Run Dynamic Simulation', await bench.writeSolver(solver, uri))
+  bench.explorer('Run DynamicSimulation', file)
   await until(
     () => session.run?.id !== previous && session.run?.state !== 'running',
     'the run ends',
     900_000,
   )
   if (session.run?.state !== 'complete') throw new Error(session.run?.message ?? 'The run failed.')
+  return { session, network }
 }
 
 const faultAt = (bus: number, [from, to]: readonly [number, number], X: number) => [
@@ -75,8 +81,8 @@ async function show(bench: TestHost, path: string, map: Field, channels: Channel
   return { uri, network, session: bench.studio.get(uri.toString())! }
 }
 
-async function tilt({ network }: Awaited<ReturnType<typeof show>>) {
-  await network.getByRole('button', { name: 'Tilt', exact: true }).click()
+async function tilt(bench: TestHost, network: Frame) {
+  await bench.title('Tilt')
   await until(async () => {
     const view = await network.evaluate<{ camera: { pitch?: number } } | null>('gridkitSelection()')
     return (view?.camera.pitch ?? 0) > 0
@@ -85,9 +91,8 @@ async function tilt({ network }: Awaited<ReturnType<typeof show>>) {
 
 export async function run() {
   const bench = await testHost()
-  // Every setting changed here is restored at the end, including the tilt the Tilt button sets.
   const settings = vscode.workspace.getConfiguration('gridkitStudio')
-  const changed = new Set(['network.tilt'])
+  const changed = new Set<string>()
   const set = (key: string, value: unknown) => {
     changed.add(key)
     return settings.update(key, value, vscode.ConfigurationTarget.Global)
@@ -95,17 +100,16 @@ export async function run() {
   await set('network.colormap', 'batlow')
   await set('network.vertexRadius', 3)
   try {
-    if (!(await bench.gridkit())) throw new Error('GridKit does not run here.')
     await mkdir(MEDIA, { recursive: true })
     await bench.page.setViewportSize(WINDOW)
 
     // ACTIVSg70k, tilted and unlabeled, with nominal voltage as color and height.
     await set('network.labels', false)
-    const large = await show(bench, 'cases/ACTIVSg70k.case.json', KV, [
+    const large = await show(bench, 'cases/ACTIVSg70k/ACTIVSg70k.case.json', KV, [
       'vertexColor',
       'vertexHeight',
     ])
-    await tilt(large)
+    await tilt(bench, large.network)
     await idle(large.network)
     await large.network.locator('canvas').hover()
     await bench.page.mouse.wheel(0, -240)
@@ -116,11 +120,11 @@ export async function run() {
     // ACTIVSg25k mid-fault, with voltage magnitude as color and height so depressed buses sink.
     await bench.reset()
     await set('network.colormap', 'spectral')
-    const path = 'cases/ACTIVSg25k.case.json'
+    const path = 'cases/ACTIVSg25k/ACTIVSg25k.case.json'
     const fault = await hub(path)
-    const wide = await show(bench, path, VM, ['vertexColor', 'vertexHeight'])
-    await bench.record('Bus', ['Vm'], wide.uri)
-    await simulate(bench, wide.uri, {
+    const initial = await show(bench, path, VM, ['vertexColor', 'vertexHeight'])
+    await bench.record('Bus', ['Vm'], initial.uri)
+    const wide = await simulate(bench, initial.uri, {
       tmax: 1,
       dt_monitor: 0.01,
       // A near-bolted fault needs more solver steps between samples than the default allows.
@@ -129,7 +133,7 @@ export async function run() {
     })
     await vscode.commands.executeCommand('workbench.action.closePanel')
     wide.session.transport.seek(0.15)
-    await tilt(wide)
+    await tilt(bench, wide.network)
     await idle(wide.network)
     // Zoom in around the faulted bus, which stays under the pointer.
     const canvas = (await wide.network.locator('canvas').boundingBox())!
@@ -144,15 +148,13 @@ export async function run() {
     }
     await bench.page.mouse.move(0, WINDOW.height / 2)
     await shoot(bench, 'activsg25k', wide.network)
-    await set('network.tilt', undefined)
 
     // IEEE39 during a fault at bus 16, with every bus voltage in the Network and the Monitor.
     await bench.reset()
     await set('network.colormap', 'thermal')
-    const ieee = await bench.open()
+    await bench.open()
     await bench.record('Bus', ['Vm'])
-    bench.session.map(VM, ['vertexColor'])
-    await simulate(bench, bench.uri, {
+    const { network: ieee } = await simulate(bench, bench.uri, {
       tmax: 5,
       dt_monitor: 0.01,
       events: faultAt(16, [0.5, 0.6], 0.01),
@@ -163,7 +165,7 @@ export async function run() {
     bench.session.transport.seek(0.55)
     await visible(monitor, 'canvas[data-rendered=true]')
     // The Monitor shrinks the Network, so refit the case.
-    await vscode.commands.executeCommand('gridkitStudio.fitAll', bench.uri)
+    await vscode.commands.executeCommand('gridkitStudio.fitAll', bench.solver)
     await shoot(bench, 'monitor', ieee)
     console.log('Screenshots written to ' + MEDIA)
   } finally {

@@ -1,11 +1,11 @@
-/** Writes the settings from src/shared/settings.ts into package.json; `--check` fails on a
+/** Writes the settings from src/protocol/settings.ts into package.json; `--check` fails on a
  *  difference instead. */
 import { readFile, writeFile } from 'node:fs/promises'
 
 import { build } from 'esbuild'
 
 const bundle = await build({
-  entryPoints: ['src/shared/settings.ts'],
+  entryPoints: ['src/protocol/settings.ts'],
   bundle: true,
   write: false,
   platform: 'node',
@@ -78,6 +78,6 @@ manifest.contributes.configuration = [...categories].map(([category, properties]
 )
 if (process.argv.includes('--check')) {
   if (JSON.stringify(JSON.parse(source)) !== JSON.stringify(manifest))
-    throw new Error('package.json differs from src/shared/settings.ts. Run pnpm settings.')
+    throw new Error('package.json differs from src/protocol/settings.ts. Run pnpm settings.')
 } else await writeFile(path, JSON.stringify(manifest, null, 2) + '\n')
 console.log(Object.keys(SETTINGS).length + ' settings contribute to VS Code Settings.')

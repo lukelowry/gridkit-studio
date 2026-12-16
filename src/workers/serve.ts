@@ -1,9 +1,9 @@
 /** The worker side of the extension's RPC: answers requests with handlers, and sends events. */
 
-import { awaitedWork } from '../gridkit/turns.js'
+import { awaitedWork } from '../model/turns.js'
 import { port, ready } from '../platform/worker.js'
-import type { FromWorker } from '../shared/messages.js'
-import { answerer, type Api, type Handlers } from '../shared/rpc.js'
+import type { FromWorker } from '../protocol/messages.js'
+import { answerer, type Api, type Handlers } from '../protocol/rpc.js'
 import { transferables } from './transfer.js'
 
 export { memory } from '../platform/host.js'

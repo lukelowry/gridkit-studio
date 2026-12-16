@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import type { Results, Summary, ViewState } from '../../shared/messages.js'
-import { exportDefaults } from '../../shared/settings.js'
-import { type ExportJob, framed, framesOf, problemOf, videoTimes } from './video.js'
+import type { Results, Summary, ViewState } from '../../protocol/messages.js'
+import { exportDefaults } from '../../protocol/settings.js'
+import { type ExportJob, framed, framesOf, outputSize, problemOf, videoTimes } from './video.js'
 
 // These helpers never call the extension.
 vi.mock('../bridge.js', () => ({ bridge: {} }))
@@ -23,6 +23,18 @@ describe('a video', () => {
     expect(videoTimes({})).toBeUndefined()
     expect(videoTimes({ results: results([1, 1]) })).toBeUndefined()
     expect(videoTimes({ results: results([0, 2]), window: [3, 4] })).toBeUndefined()
+  })
+
+  it('aligns video pixels before layout and preserves exact image dimensions', () => {
+    const settings = { ...exportDefaults, 'export.width': 1923, 'export.height': 1081 }
+    expect(outputSize({ format: 'video', settings })).toEqual([1920, 1080])
+    expect(outputSize({ format: 'image', settings })).toEqual([1923, 1081])
+    expect(
+      outputSize({
+        format: 'video',
+        settings: { ...settings, 'export.width': 4, 'export.height': 2 },
+      }),
+    ).toEqual([4, 2])
   })
 
   it('frames what the canvas showed, its place, tilt and turn kept, at the picture size', () => {

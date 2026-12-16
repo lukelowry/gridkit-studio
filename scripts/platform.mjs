@@ -8,7 +8,7 @@ export const browserPlatform = {
       const target = resolve(dirname(importer), path)
       const relative = target.slice(root.length).replaceAll('\\', '/')
       const match =
-        /^src\/(?:platform\/(files|path|host|thread|timing|worker|solver)|gridkit\/(runtime))\.js$/.exec(
+        /^src\/(?:platform\/(files|path|host|thread|timing|worker|solver)|solver\/(runtime))\.js$/.exec(
           relative,
         )
       if (match)

@@ -1,11 +1,11 @@
 import { type ImageFormat, type Placed, Shot, type View } from 'latkit'
 
-import { caseStem } from '../../shared/format.js'
-import { exportDefaults, type ExportSettings } from '../../shared/settings.js'
+import { caseStem } from '../../protocol/format.js'
+import { exportDefaults, type ExportSettings } from '../../protocol/settings.js'
 import { bridge } from '../bridge.js'
 
 /** How an image is drawn and encoded, from the Export settings. */
-export interface ImageOptions {
+interface ImageOptions {
   readonly scale: number
   readonly format: ImageFormat
   readonly quality: number

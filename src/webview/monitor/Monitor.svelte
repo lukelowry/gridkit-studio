@@ -1,17 +1,16 @@
 <script lang="ts">
-  import { Playhead, type View } from 'latkit'
   import { onMount, tick } from 'svelte'
 
-  import type { TimeRange } from '../../shared/data.js'
-  import { fieldKey } from '../../shared/document.js'
-  import type { Monitor, ViewState } from '../../shared/messages.js'
+  import type { TimeRange } from '../../protocol/data.js'
+  import { fieldKey } from '../../protocol/document.js'
+  import type { Monitor, ViewState } from '../../protocol/messages.js'
+  import { LatkitPage } from '../../rendering/page.svelte.js'
+  import { createPlayback } from '../../rendering/playback.js'
+  import { ResultTiles } from '../../rendering/results.js'
+  import { nativeTheme } from '../../rendering/theme.js'
   import { bridge } from '../bridge.js'
-  import { createClock } from '../clock.js'
   import { imageOptions, picture, saveImage } from '../export/image.js'
   import { plotViews } from '../export/plots.js'
-  import { LatkitPage } from '../latkit/page.svelte.js'
-  import { ResultTiles } from '../latkit/results.js'
-  import { nativeTheme } from '../latkit/theme.js'
   import MonitorList, { LIST_WIDTH } from './MonitorList.svelte'
   import { monitorWindow, sameWindow, SETTLE_MS } from './plot.js'
   import Plot from './Plot.svelte'
@@ -24,16 +23,48 @@
   let listWidth = $state(bridge.state<{ listWidth?: number }>({}).listWidth ?? LIST_WIDTH)
   let area = $state<HTMLElement>()
   let areaSize = $state<readonly [number, number]>([0, 0])
-  const views = new Set<View>()
-  let head: Playhead | undefined
-  let stopReading: (() => void) | undefined
-  let epoch: number | undefined
   const lifetime = new AbortController()
   let windowTimer: ReturnType<typeof setTimeout> | undefined
   const active = $derived(page.active)
   const results = $derived(viewState.results)
   const resultId = $derived(results?.id)
   const sources = $derived(resultId && new ResultTiles(resultId))
+  let tiles = $state.raw(new Map<string, import('latkit').Tiles>())
+  $effect(() => {
+    const current = sources
+    return () => {
+      if (current) current.clear()
+    }
+  })
+  $effect(() => {
+    const current = sources
+    const progress = results
+    if (!current || !progress || !active) return
+    let stale = false
+    void Promise.all(
+      shown.map(
+        async (m) =>
+          [
+            JSON.stringify([current.results, m.table, m.field, m.id]),
+            await current.field(progress, m.table, m.field, m.id),
+          ] as const,
+      ),
+    ).then(
+      (next) => {
+        if (
+          !stale &&
+          (tiles.size !== next.length || next.some(([k, source]) => tiles.get(k) !== source))
+        )
+          tiles = new Map(next)
+      },
+      (error) => {
+        if (!stale) fail(error)
+      },
+    )
+    return () => {
+      stale = true
+    }
+  })
   const monitors = $derived(viewState.monitors ?? [])
   const shown = $derived(viewState.shown ?? [])
   /** Split plots sit side by side in a wide panel, as the Terminal splits in the bottom panel, and
@@ -46,7 +77,9 @@
     const next = monitorWindow(results, chosenWindow ?? viewState.window)
     return (previousWindow = sameWindow(previousWindow, next) ? previousWindow! : next)
   })
-  const clock = createClock(syncPlayback)
+  const { clock, views, register, now } = createPlayback((at) => {
+    t = at
+  })
 
   $effect(() => bridge.save({ listWidth }))
   $effect(() => {
@@ -58,51 +91,6 @@
     return () => observer.disconnect()
   })
 
-  /** The host coordinates webviews. Within this Monitor, every plot draws the same native clock. */
-  function syncPlayback(at: number) {
-    if (!head) {
-      t = at
-      return
-    }
-    const state = clock.state
-    if (epoch !== state.epoch) head.pause()
-    epoch = state.epoch
-    head.span = state.span
-    if (state.follow) {
-      // Seeking a live head would restart its smoothing on every arriving batch.
-      if (!head.live) head.live = true
-    } else {
-      head.at = at
-      if (state.status === 'playing') head.play(state.rate)
-      else head.pause()
-    }
-    t = head.at
-  }
-  function register(view: View): () => void {
-    if (!head) {
-      head = new Playhead()
-      syncPlayback(clock.now())
-      let reported = 0
-      stopReading = head.on('at', (at) => {
-        const now = performance.now()
-        if (now - reported >= 250) {
-          t = at
-          reported = now
-        }
-      })
-    }
-    views.add(view)
-    view.playhead = head
-    return () => {
-      view.playhead = null
-      views.delete(view)
-      if (!views.size) {
-        stopReading?.()
-        head?.destroy()
-        head = undefined
-      }
-    }
-  }
   /** Shows `monitor` and moves the keyboard to its plot. */
   async function open(monitor: Monitor) {
     bridge.send({ kind: 'showMonitor', monitor })
@@ -133,7 +121,7 @@
       },
     )
     try {
-      const at = head?.at ?? clock.now()
+      const at = now()
       for (const { view } of plots.placed) view.at = at
       await saveImage(
         picture([area.clientWidth, area.clientHeight], plots.placed, options),
@@ -183,7 +171,7 @@
     windowTimer = setTimeout(() => bridge.send({ kind: 'window', bounds: range }), SETTLE_MS)
   }
   onMount(() => {
-    const off = bridge.on((message) => {
+    const off = bridge.connect((message) => {
       if (message.kind === 'state') {
         const previous = viewState
         viewState = message.state
@@ -201,22 +189,27 @@
     })
     // Before the plots' own keys, which leave these alone.
     window.addEventListener('keydown', keys, { capture: true })
-    const hooks = window as Window & { gridkitMonitor?: () => unknown }
-    hooks.gridkitMonitor = () => ({
-      views: views.size,
-      monitors: monitors.length,
-      shown: shown.length,
-      direction,
-      work: page.gpu?.work,
-      resident: page.gpu?.resident,
-      uploading: page.gpu?.uploading,
-      plots: [...views].map((view) => ({
-        ...view.stats,
-        at: view.at,
-        camera: view.camera,
-      })),
-    })
-    bridge.ready()
+    let removeHooks: (() => void) | undefined
+    if (__GRIDKIT_TEST__) {
+      const hooks = window as Window & { gridkitMonitor?: () => unknown }
+      hooks.gridkitMonitor = () => ({
+        views: views.size,
+        monitors: monitors.length,
+        shown: shown.length,
+        direction,
+        work: page.gpu?.work,
+        resident: page.gpu?.resident,
+        uploading: page.gpu?.uploading,
+        plots: [...views].map((view) => ({
+          ...view.stats,
+          at: view.at,
+          camera: view.camera,
+        })),
+      })
+      removeHooks = () => {
+        delete hooks.gridkitMonitor
+      }
+    }
     return () => {
       window.removeEventListener('keydown', keys, { capture: true })
       lifetime.abort()
@@ -224,7 +217,7 @@
       off()
       clearTimeout(windowTimer)
       page.destroy()
-      delete hooks.gridkitMonitor
+      removeHooks?.()
     }
   })
 </script>
@@ -252,26 +245,31 @@
       {#if !results}
         <div class="c-empty monitor__empty">
           <p class="c-empty__text">
-            Right-click a .solver.json and choose Run Dynamic Simulation, or open one that has run,
-            to see its results here.
+            Open a solver with recorded samples or right-click a .solver.json and choose Run
+            DynamicSimulation.
           </p>
         </div>
       {:else if page.gpu && sources}
         {#each shown as monitor (JSON.stringify( [results.id, monitor.table, monitor.field, monitor.id] ))}
-          <Plot
-            {monitor}
-            tiles={sources.field(monitor.table, monitor.field, monitor.id)}
-            {viewState}
-            gpu={page.gpu}
-            {active}
-            {timeWindow}
-            {t}
-            {clock}
-            themeVersion={page.themeVersion}
-            {register}
-            onwindow={changeWindow}
-            onerror={fail}
-          />
+          {@const source = tiles.get(
+            JSON.stringify([results.id, monitor.table, monitor.field, monitor.id]),
+          )}
+          {#if source}
+            <Plot
+              {monitor}
+              tiles={source}
+              {viewState}
+              gpu={page.gpu}
+              {active}
+              {timeWindow}
+              {t}
+              {clock}
+              themeVersion={page.themeVersion}
+              {register}
+              onwindow={changeWindow}
+              onerror={fail}
+            />
+          {/if}
         {/each}
       {/if}
     </div>

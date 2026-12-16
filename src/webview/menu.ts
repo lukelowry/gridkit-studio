@@ -1,6 +1,6 @@
-import type { Entity } from '../shared/document.js'
-import { menuContext, type Target } from '../shared/menus.js'
-import type { Monitor, ViewState } from '../shared/messages.js'
+import type { Entity } from '../protocol/document.js'
+import { menuContext, type Target } from '../protocol/menus.js'
+import type { Monitor, ViewState } from '../protocol/messages.js'
 
 /** The context keys for a menu in a view: on an element, a monitor, both, or neither (the
  *  Monitor's list). */

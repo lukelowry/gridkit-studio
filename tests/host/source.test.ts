@@ -54,7 +54,7 @@ suite('Source', () => {
   test('reads a case file larger than VS Code gives an extension, as GridKit has it', async function () {
     // ACTIVSg70k is 94 MB, past the 50 MB of text VS Code gives an extension.
     this.timeout(120_000)
-    const uri = await host.copy('cases/ACTIVSg70k.case.json')
+    const uri = await host.copy('cases/ACTIVSg70k/ACTIVSg70k.case.json')
     try {
       await vscode.commands.executeCommand('vscode.openWith', uri, 'gridkitStudio.network')
       const summary = await until(

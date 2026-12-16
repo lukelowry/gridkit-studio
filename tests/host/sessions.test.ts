@@ -8,9 +8,9 @@ import { basename } from 'node:path'
 import { setup, suite, teardown, test } from 'mocha'
 import * as vscode from 'vscode'
 
-import type { Session } from '../../src/extension/session.js'
-import type { Studio } from '../../src/extension/studio.js'
-import { savedKey } from '../../src/shared/ids.js'
+import { savedKey } from '../../src/protocol/ids.js'
+import type { Session } from '../../src/workspace/session.js'
+import type { Studio } from '../../src/workspace/studio.js'
 import { extension, folder, until } from './studio.js'
 
 suite('Sessions', () => {
@@ -38,6 +38,23 @@ suite('Sessions', () => {
     return csv
   }
 
+  async function show(model: vscode.Uri, csv: vscode.Uri) {
+    const solver = vscode.Uri.joinPath(folder(), randomUUID() + '.solver.json')
+    await vscode.workspace.fs.writeFile(
+      solver,
+      new TextEncoder().encode(
+        JSON.stringify({
+          system_model_file: basename(model.path),
+          output_file: basename(csv.path),
+          tmax: 1,
+          events: [],
+        }),
+      ),
+    )
+    const session = await studio.open(solver.toString())
+    await until(() => session.results?.frames === 3, 'recorded samples')
+    return session
+  }
   /** Closes the session, as a reload does, and opens the case again from its saved state. A
    *  document hold keeps it open, as an editor would, so tab changes cannot close it meanwhile. */
   async function reopen(session: Session) {
@@ -46,7 +63,7 @@ suite('Sessions', () => {
     assert.equal(studio.get(session.uri), undefined, 'Nothing holds the session, so it closes')
     studio.hold(session.uri, 'document')
     reopened.push(session.uri)
-    return studio.open(uri.toString())
+    return studio.open(session.uri)
   }
   /** Cases reopened by a test; their document holds are released when it ends. */
   const reopened: string[] = []
@@ -61,7 +78,7 @@ suite('Sessions', () => {
 
   test('forgets cases deleted while it was closed, and keeps those that exist', async () => {
     const session = studio.get(studio.active!)!
-    session.setTable({})
+    session.setTable({ type: 'Bus' })
     const gone = savedKey(
       vscode.Uri.joinPath(folder(), `gone-${randomUUID()}.case.json`).toString(),
     )
@@ -72,10 +89,9 @@ suite('Sessions', () => {
     assert.ok(keys.includes(savedKey(session.uri)), 'An existing case keeps its saved state')
   })
 
-  test('reads the results file it showed again when the case opens, and forgets one gone', async () => {
-    const session = studio.get(studio.active!)!
+  test('reopens only a solver output and clears samples when removed', async () => {
     const csv = await samples(uri)
-    await session.load(csv.fsPath)
+    const session = await show(uri, csv)
     const restored = await reopen(session)
     await until(() => restored.results?.path === csv.fsPath, 'the file read again')
     assert.equal(restored.results!.frames, 3)
@@ -90,7 +106,6 @@ suite('Sessions', () => {
   })
 
   test('reads a simulation again from where its solver file writes now', async () => {
-    const session = studio.get(studio.active!)!
     const name = randomUUID()
     const solver = vscode.Uri.joinPath(folder(), `${name}.solver.json`)
     const solverText = JSON.stringify({
@@ -102,7 +117,9 @@ suite('Sessions', () => {
     })
     await vscode.workspace.fs.writeFile(solver, new TextEncoder().encode(solverText))
     const before = await samples(uri, `${name}.csv`)
-    await session.load(before.fsPath, solver.fsPath)
+    const session = await studio.open(solver.toString())
+    assert.equal(session.results, undefined)
+    assert.deepEqual(session.monitors, [])
     // The solver file now writes elsewhere, and the restore reads from there.
     await vscode.workspace.fs.delete(before)
     const now = vscode.Uri.joinPath(folder(), 'output', `${name}.csv`)
@@ -121,8 +138,7 @@ suite('Sessions', () => {
     const visited: Session[] = []
     for (let n = 0; n < 3; n++) {
       const opened = await copy()
-      const session = studio.get(studio.active!)!
-      await session.load((await samples(opened)).fsPath)
+      const session = await show(opened, await samples(opened))
       visited.push(session)
       session.release('document')
     }

@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url'
 import { build, context } from 'esbuild'
 import svelte from 'esbuild-svelte'
 
+import { copySolver } from './scripts/engine.mjs'
 import { browserPlatform } from './scripts/platform.mjs'
-import { copySolver } from './scripts/solver.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const output = resolve(root, 'dist')
@@ -73,12 +73,13 @@ const builds = [
   {
     entryPoints: {
       network: 'src/webview/network.ts',
-      case: 'src/webview/case.ts',
+      data: 'src/webview/data.ts',
       monitor: 'src/webview/monitor.ts',
       export: 'src/webview/export.ts',
       download: 'src/webview/download.ts',
     },
     outdir: 'dist/webview',
+    define: { __GRIDKIT_TEST__: String(process.argv.includes('--test')) },
     platform: 'browser',
     format: 'esm',
     splitting: true,
@@ -97,8 +98,9 @@ await Promise.all([
     resolve(dirname(require.resolve('vscode-uri')), '../../LICENSE.md'),
     resolve(output, 'licenses/vscode-uri.md'),
   ),
+  cp(resolve(dirname(require.resolve('zod')), 'LICENSE'), resolve(output, 'licenses/zod.md')),
   cp(require.resolve('latkit/wasm'), resolve(output, 'webview/latkit.wasm')),
-  cp(require.resolve('latkit/jobs'), resolve(output, 'webview/latkit-jobs.wasm')),
+  cp(require.resolve('latkit/jobs'), resolve(output, 'webview/latkit_jobs_bg.wasm')),
   cp(require.resolve('latkit/worker'), resolve(output, 'webview/latkit-worker.js')),
   cp(resolve(root, 'assets/maps'), resolve(output, 'webview/maps'), { recursive: true }),
   cp(resolve(packageRoot, 'NOTICES.md'), resolve(output, 'licenses/latkit-NOTICES.md')),

@@ -3,7 +3,7 @@ import * as vscode from 'vscode'
 import { nonce } from '../platform/crypto.js'
 import { open } from '../platform/files.js'
 import { basename } from '../platform/path.js'
-import { EXTENSION } from '../shared/ids.js'
+import { EXTENSION } from '../protocol/ids.js'
 
 /** Downloads a file in a browser host by streaming it in chunks to a webview. Closing the webview
  *  cancels it. */

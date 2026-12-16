@@ -1,21 +1,21 @@
 /** Repeated WASM worker creation and cancellation inside Electron's Node runtime. */
 import assert from 'node:assert/strict'
-import { copyFile, mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import * as vscode from 'vscode'
 
 import { Client } from '../../src/extension/client.js'
-import { launchWasm } from '../../src/gridkit/wasm.js'
-import type { RunRequest } from '../../src/shared/simulation.js'
+import type { RunRequest } from '../../src/protocol/simulation.js'
+import { launchWasm, prepareWasm } from '../../src/solver/wasm.js'
 
 export async function run() {
   const root = process.env.GRIDKIT_TEST_ROOT!
   await mkdir(join(root, 'output'), { recursive: true })
   const folder = await mkdtemp(join(root, 'output', 'wasm-host-'))
   const model = join(folder, 'IEEE39.case.json')
-  await copyFile(join(root, 'cases', 'IEEE39.case.json'), model)
+  await copyFile(join(root, 'cases', 'IEEE39', 'IEEE39.case.json'), model)
   const solver = join(folder, 'IEEE39.solver.json')
   const output = join(folder, 'out.csv')
   const dist = join(
@@ -27,12 +27,17 @@ export async function run() {
     module: join(dist, 'solver', 'DynamicSimulation.mjs'),
     wasm: join(dist, 'solver', 'DynamicSimulation.wasm'),
   }
+  const state = join(folder, 'IEEE39.state.json')
+  await copyFile(join(root, 'cases', 'IEEE39', 'IEEE39.state.json'), state)
   const request: RunRequest = {
     uri: pathToFileURL(model).href,
     version: 1,
     run: 'host',
     results: 'host',
     solver,
+    text: '',
+    inputs: { system_model_file: model, state_file: state },
+    format: 'csv',
     output,
     tmax: 0.05,
     gridkit: { program: 'DynamicSimulation', path: '' },
@@ -43,13 +48,15 @@ export async function run() {
       solver,
       JSON.stringify({
         system_model_file: 'IEEE39.case.json',
+        state_file: 'IEEE39.state.json',
         output_file: 'out.csv',
         tmax: i % 2 ? 1000 : 0.05,
         dt_monitor: 0.001,
         events: [],
       }),
     )
-    const execution = await launchWasm(request, assets, {
+    request.text = await readFile(solver, 'utf8')
+    const execution = launchWasm(request, await prepareWasm(assets), {
       signal: controller.signal,
       log: () => {},
     })
@@ -63,15 +70,17 @@ export async function run() {
     solver,
     JSON.stringify({
       system_model_file: 'IEEE39.case.json',
+      state_file: 'IEEE39.state.json',
       output_file: 'out.csv',
       tmax: 0.05,
       dt_monitor: 0.001,
       events: [],
     }),
   )
+  request.text = await readFile(solver, 'utf8')
   const client = new Client(
     dist,
-    () => ({ store: join(folder, 'store'), saved: [], cacheBytes: 0 }),
+    () => ({ store: join(folder, 'store'), cacheBytes: 0 }),
     (error) => {
       throw error
     },

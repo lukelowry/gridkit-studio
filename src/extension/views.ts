@@ -3,13 +3,14 @@ import * as vscode from 'vscode'
 import { nonce as makeNonce, randomUUID } from '../platform/crypto.js'
 import { basename } from '../platform/path.js'
 import { nameOf } from '../platform/path.js'
-import { shownType } from '../shared/cells.js'
-import { isRange } from '../shared/data.js'
-import { isEntity, sameField, tableLabel } from '../shared/document.js'
-import { errorOf, problemOf, superseded } from '../shared/errors.js'
-import { commandId, isCaseFile, viewId } from '../shared/ids.js'
+import { shownType } from '../protocol/cells.js'
+import { isRange } from '../protocol/data.js'
+import { isEntity, sameField, tableLabel } from '../protocol/document.js'
+import { errorOf, problemOf, superseded } from '../protocol/errors.js'
+import { commandId, isDocument, viewId } from '../protocol/ids.js'
 import {
   type ExportStatus,
+  type Framing,
   framingOf,
   type FromView,
   type Of,
@@ -19,37 +20,26 @@ import {
   type ViewKind,
   type ViewMessage,
   type ViewState,
-} from '../shared/messages.js'
-import { isField, monitorWith } from '../shared/monitors.js'
-import { type Answerer, answerer, type Handlers } from '../shared/rpc.js'
-import { type DisplaySettings, isExportKey, validateSettings } from '../shared/settings.js'
-import { changes } from '../shared/state.js'
+} from '../protocol/messages.js'
+import { isField, monitorWith } from '../protocol/monitors.js'
+import { type Answerer, answerer, type Handlers } from '../protocol/rpc.js'
+import { isExportKey, validateSettings } from '../protocol/settings.js'
+import { changes } from '../protocol/state.js'
+import type { Studio } from '../workspace/studio.js'
 import { ExportFiles } from './exports.js'
 import { packed } from './packed.js'
-import { setDisplay } from './settings.js'
-import type { Studio } from './studio.js'
+import { setExportSetting } from './settings.js'
 
 /** The views driven by a clock, including an export, which plays at its own speed. */
 const CLOCKED: ReadonlySet<ViewKind> = new Set(['network', 'monitor', 'export'])
-const PANELS = ['case', 'monitor', 'export'] as const
-/** The settings each view may change: the Network's title bar buttons and the Export view's form. */
-const CHANGES: Partial<Record<ViewKind, (key: string) => boolean>> = {
-  network: (key) => ['network.projection', 'network.tilt', 'network.orbit'].includes(key),
-  export: isExportKey,
-}
+const PANELS = ['data', 'monitor', 'export'] as const
 
 /** A panel's description: the case name, then the panel's own details. */
 function describe(studio: Studio, kind: ViewKind, uri: string): string {
   const { summary, table, results } = studio.state(uri)
   const parts = [summary?.name ?? nameOf(uri)]
-  const type = summary && shownType(summary, table)
-  if (kind === 'case' && summary && type) {
-    parts.push(tableLabel(summary.definition, type))
-    const count = summary.counts[type]
-    const filtered = studio.get(uri)?.rows
-    if ((table?.filter || table?.equal) && count !== undefined && filtered !== undefined)
-      parts.push(`${filtered.toLocaleString()} of ${count.toLocaleString()}`)
-  }
+  const type = kind === 'data' && summary && shownType(summary, table)
+  if (summary && type) parts.push(tableLabel(summary.definition, type))
   // Never a run's outcome or progress: those belong to its notification.
   if (kind === 'monitor' && results) {
     if (results.solver) parts.push(basename(results.solver))
@@ -58,13 +48,13 @@ function describe(studio: Studio, kind: ViewKind, uri: string): string {
   return parts.join(', ')
 }
 
-/** Validates a Case panel table change; a part set to an invalid value is cleared. */
+/** Validates a Data panel table change; a part set to an invalid value is cleared. */
 function tableChange(change: unknown): Partial<TableState> {
   const given = (change && typeof change === 'object' ? change : {}) as Record<string, unknown>
   const kept: Partial<TableState> = {}
   const text = (value: unknown): value is string => typeof value === 'string'
+  if (given.section === 'model' || given.section === 'state') kept.section = given.section
   if (text(given.type)) kept.type = given.type
-  if ('filter' in given) kept.filter = text(given.filter) ? given.filter : undefined
   if ('equal' in given) {
     const equal = given.equal as TableState['equal']
     kept.equal =
@@ -112,6 +102,7 @@ class View {
   #of: Of
   /** The state last sent to the page; parts are compared by identity. */
   #sent: ViewState = {}
+  #framing?: Framing
   /** Whether this generation's first state was sent; it tells the page its generation. */
   #stated = false
   /** Results the page shared for its own use, as an export does while reading them. */
@@ -169,7 +160,10 @@ class View {
           if (this.#visible) {
             // Bringing a canvas to the front makes its case the active case.
             const { uri } = this.#of
-            if ('active' in panel && panel.active && uri && isCaseFile(uri)) studio.activate(uri)
+            if ('active' in panel && panel.active && uri && isDocument(uri)) {
+              const session = studio.activate(uri)
+              if (this.#framing) session.setFraming(this.#framing)
+            }
             void this.update().then(() => this.tick(), report)
           } else if (hidden === 'destroyed') {
             // The webview and its requests are gone; the replacement sends 'ready'.
@@ -327,16 +321,23 @@ class View {
         return this.studio.files.reveal(uri, message.element)
       case 'framing': {
         const framing = framingOf(message.framing)
-        if (framing && this.kind === 'network') session?.setFraming(framing)
+        if (framing && this.kind === 'network' && session) {
+          if (this.#active || session.framing === this.#framing) session.setFraming(framing)
+          this.#framing = framing
+        }
         return
       }
-      case 'display': {
-        const allowed = CHANGES[this.kind]
-        if (!allowed || !uri) return
-        const values = validateSettings(message.values)
-        if (Object.keys(values).some((key) => !allowed(key))) return
-        for (const key of Object.keys(values) as (keyof DisplaySettings)[])
-          await setDisplay(vscode.Uri.parse(uri), key, values[key]!)
+      case 'exportSetting': {
+        if (
+          this.kind !== 'export' ||
+          !uri ||
+          typeof message.key !== 'string' ||
+          !isExportKey(message.key)
+        )
+          return
+        const { key, value } = message
+        validateSettings({ [key]: value })
+        await setExportSetting(vscode.Uri.parse(uri), key, value)
         return
       }
       case 'transport': {
@@ -350,11 +351,7 @@ class View {
         return
       }
       case 'table':
-        if (this.kind === 'case') session?.setTable(tableChange(message.change))
-        return
-      case 'rows':
-        if (this.kind === 'case' && Number.isSafeInteger(message.total) && message.total >= 0)
-          session?.setRows(message.total)
+        if (this.kind === 'data') session?.setTable(tableChange(message.change))
         return
       case 'export': {
         if (this.kind !== 'export') return
@@ -425,18 +422,11 @@ class View {
     const { studio } = this
     const { worker } = studio.client
     return {
-      frames: (input, signal) => worker.call('frames', input, signal),
+      recording: (input, signal) => worker.call('recording', input, signal),
       tile: (input, signal) => worker.call('tile', input, signal),
       sample: (input, signal) => worker.call('sample', input, signal),
       caseRows: (input, signal) => worker.call('caseRows', input, signal),
-      page: (input, signal) => {
-        const read = worker.call('page', input, signal)
-        if (this.kind === 'case')
-          void vscode.window.withProgress({ location: { viewId: viewId('case') } }, () =>
-            read.catch(() => {}),
-          )
-        return read
-      },
+      page: (input, signal) => worker.call('page', input, signal),
       framing: async ({ uri }) => studio.get(uri)?.framing ?? null,
       exportOpen: ({ uri, name }, signal) =>
         this.#exports.open(vscode.Uri.parse(uri), name, signal),
@@ -532,23 +522,23 @@ export function registerViews(studio: Studio) {
     // active when an editor comes to the front, not on load, or the last of several would win.
     openCustomDocument(uri) {
       const key = uri.toString()
-      if (!isCaseFile(key)) throw new Error('GridKit Studio shows saved .case.json files.')
+      if (!isDocument(key))
+        throw new Error('GridKit Studio shows saved .case.json or .solver.json files.')
       studio.hold(key, 'document')
       return { uri, dispose: () => studio.release(key, 'document') }
     },
     resolveCustomEditor(document, panel) {
-      // The Network keeps its webview while hidden, so showing it again is free.
-      new View(studio, panel, 'network', 'idle', { uri: document.uri.toString() })
+      // The worker retains the case. Let VS Code release a hidden editor's GPU and callbacks.
+      new View(studio, panel, 'network', 'destroyed', { uri: document.uri.toString() })
     },
   }
   const subscriptions: vscode.Disposable[] = [
     vscode.window.registerCustomEditorProvider(viewId('network'), network, {
       supportsMultipleEditorsPerDocument: true,
-      webviewOptions: { retainContextWhenHidden: true },
     }),
   ]
   for (const kind of PANELS) {
-    // An export keeps working while its panel is collapsed. The Case panel replaces the Monitor in
+    // An export keeps working while its panel is collapsed. The Data panel replaces the Monitor in
     // the bottom panel, so the Monitor is kept idle rather than destroyed.
     const hidden = kind === 'export' ? 'working' : kind === 'monitor' ? 'idle' : 'destroyed'
     subscriptions.push(

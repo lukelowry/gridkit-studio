@@ -1,7 +1,7 @@
 {
   "name": "gridkit-studio",
   "displayName": "GridKit Studio",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "View and simulate GridKit power-system cases in VS Code.",
   "publisher": "lukelowery",
   "author": "Luke Lowery",
@@ -42,11 +42,9 @@
   "extensionKind": [
     "workspace"
   ],
-  "activationEvents": [
-    "onStartupFinished"
-  ],
   "scripts": {
     "build": "pnpm typecheck && node esbuild.mjs",
+    "build:test": "pnpm typecheck && node esbuild.mjs --test",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.webview.json --noEmit && tsc -p tsconfig.tests.json --noEmit && svelte-check --tsconfig tsconfig.webview.json",
     "quality": "pnpm format:check && pnpm lint && pnpm settings:check && pnpm typecheck && pnpm test",
@@ -61,11 +59,13 @@
     "test:host": "pnpm build && node tests/launch.mjs",
     "test:trust": "pnpm build && node tests/launch.mjs --untrusted tests/host/trust.ts",
     "test:package": "node tests/package.mjs",
-    "test:e2e": "pnpm build && node tests/launch.mjs tests/e2e/index.ts",
-    "bench": "pnpm build && node tests/launch.mjs tests/benchmarks/views.ts",
-    "bench:scrub": "pnpm build && node tests/launch.mjs tests/benchmarks/scrub.ts",
+    "test:e2e:package": "node tests/package.mjs tests/e2e/packaged.ts",
+    "test:e2e": "pnpm build:test && node tests/launch.mjs tests/e2e/index.ts",
+    "bench": "pnpm build:test && node tests/launch.mjs tests/benchmarks/views.ts",
+    "bench:network": "pnpm build:test && node tests/launch.mjs tests/benchmarks/network.ts",
+    "bench:scrub": "pnpm build:test && node tests/launch.mjs tests/benchmarks/scrub.ts",
     "bench:compare": "node tests/benchmarks/compare.mjs output/bench/base.json output/bench/head.json",
-    "screenshots": "pnpm build && node tests/launch.mjs tests/e2e/screenshots.ts",
+    "screenshots": "pnpm build:test && node tests/launch.mjs tests/e2e/screenshots.ts",
     "package": "vsce package --no-dependencies --out dist/",
     "vscode:prepublish": "node esbuild.mjs",
     "test:web": "pnpm build && node tests/browser.mjs"
@@ -73,8 +73,9 @@
   "dependencies": {
     "@noble/hashes": "^2.4.0",
     "jsonc-parser": "3.3.1",
-    "latkit": "0.12.1",
-    "vscode-uri": "^3.2.0"
+    "latkit": "0.20.0",
+    "vscode-uri": "^3.2.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/mocha": "10.0.10",
@@ -85,7 +86,7 @@
     "@vitest/coverage-v8": "5.0.3",
     "@vscode/test-electron": "3.1.0",
     "@vscode/test-web": "^0.0.81",
-    "@vscode/vsce": "4.0.0",
+    "@vscode/vsce": "4.1.1",
     "esbuild": "^0.28.2",
     "esbuild-svelte": "^0.9.5",
     "eslint": "^10.12.0",
@@ -95,17 +96,19 @@
     "pngjs": "7.0.0",
     "prettier": "3.9.9",
     "prettier-plugin-svelte": "^4.1.1",
-    "svelte": "^5.57.1",
+    "svelte": "^5.61.1",
     "svelte-check": "^4.7.6",
     "svelte-eslint-parser": "^1.8.1",
-    "tar": "^7.5.23",
     "typescript": "^6.0.3",
     "vitest": "5.0.3"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
       "esbuild"
-    ]
+    ],
+    "patchedDependencies": {
+      "latkit@0.20.0": "patches/latkit@0.20.0.patch"
+    }
   },
   "capabilities": {
     "untrustedWorkspaces": {
@@ -140,14 +143,14 @@
         "icon": "$(globe)"
       },
       {
-        "command": "gridkitStudio.openCasePanel",
-        "title": "Open Case Panel",
+        "command": "gridkitStudio.openDataPanel",
+        "title": "Open Data Panel",
         "category": "GridKit Studio",
         "icon": "$(table)"
       },
       {
-        "command": "gridkitStudio.revealInCasePanel",
-        "title": "Reveal in Case Panel",
+        "command": "gridkitStudio.revealInDataPanel",
+        "title": "Reveal in Data Panel",
         "category": "GridKit Studio",
         "icon": "$(table)"
       },
@@ -155,7 +158,8 @@
         "command": "gridkitStudio.openMonitor",
         "title": "Open Monitor",
         "category": "GridKit Studio",
-        "icon": "$(graph-line)"
+        "icon": "$(graph-line)",
+        "enablement": "gridkitStudio.hasSamples"
       },
       {
         "command": "gridkitStudio.revealInMonitor",
@@ -189,7 +193,7 @@
       },
       {
         "command": "gridkitStudio.runSimulation",
-        "title": "Run Dynamic Simulation",
+        "title": "Run DynamicSimulation",
         "category": "GridKit Studio",
         "icon": "$(play)",
         "enablement": "isWorkspaceTrusted"
@@ -207,13 +211,6 @@
         "category": "GridKit Studio",
         "icon": "$(clear-all)",
         "enablement": "gridkitStudio.hasResults"
-      },
-      {
-        "command": "gridkitStudio.newMonitor",
-        "title": "New Monitor…",
-        "category": "GridKit Studio",
-        "icon": "$(add)",
-        "enablement": "false"
       },
       {
         "command": "gridkitStudio.splitMonitor",
@@ -248,13 +245,6 @@
         "title": "Choose Element…",
         "category": "GridKit Studio",
         "icon": "$(list-selection)",
-        "enablement": "gridkitStudio.hasCase"
-      },
-      {
-        "command": "gridkitStudio.openResults",
-        "title": "Open Results…",
-        "category": "GridKit Studio",
-        "icon": "$(folder-open)",
         "enablement": "gridkitStudio.hasCase"
       },
       {
@@ -313,6 +303,30 @@
         "enablement": "gridkitStudio.hasSamples"
       },
       {
+        "command": "gridkitStudio.projectFlat",
+        "title": "Flat",
+        "category": "GridKit Studio",
+        "enablement": "gridkitStudio.caseReady"
+      },
+      {
+        "command": "gridkitStudio.projectTilt",
+        "title": "Tilt",
+        "category": "GridKit Studio",
+        "enablement": "gridkitStudio.caseReady"
+      },
+      {
+        "command": "gridkitStudio.projectGlobe",
+        "title": "Globe",
+        "category": "GridKit Studio",
+        "enablement": "gridkitStudio.caseReady && gridkitStudio.geographic"
+      },
+      {
+        "command": "gridkitStudio.toggleOrbit",
+        "title": "Toggle Orbit",
+        "category": "GridKit Studio",
+        "enablement": "gridkitStudio.caseReady"
+      },
+      {
         "command": "gridkitStudio.fitAll",
         "title": "Fit All",
         "category": "GridKit Studio",
@@ -340,14 +354,8 @@
         "enablement": "gridkitStudio.hasSamples"
       },
       {
-        "command": "gridkitStudio.chooseType",
-        "title": "Choose Type…",
-        "category": "GridKit Studio",
-        "icon": "$(symbol-class)"
-      },
-      {
-        "command": "gridkitStudio.filterRows",
-        "title": "Filter Rows…",
+        "command": "gridkitStudio.chooseElementType",
+        "title": "Filter by Element Type…",
         "category": "GridKit Studio",
         "icon": "$(filter)"
       },
@@ -439,56 +447,117 @@
         "command": "gridkitStudio.exportVideo",
         "title": "Export Video…",
         "category": "GridKit Studio",
-        "icon": "$(device-camera-video)"
+        "icon": "$(device-camera-video)",
+        "enablement": "gridkitStudio.hasSamples"
       },
       {
         "command": "gridkitStudio.exportImage",
         "title": "Export Image…",
         "category": "GridKit Studio",
         "icon": "$(device-camera)"
+      },
+      {
+        "command": "gridkitStudio.scales",
+        "title": "Network Scales",
+        "category": "GridKit Studio",
+        "icon": {
+          "light": "assets/icons/scale-light.svg",
+          "dark": "assets/icons/scale-dark.svg"
+        },
+        "enablement": "gridkitStudio.caseReady"
+      },
+      {
+        "command": "gridkitStudio.mappings",
+        "title": "Network Mappings",
+        "category": "GridKit Studio",
+        "icon": {
+          "light": "assets/icons/mapping-light.svg",
+          "dark": "assets/icons/mapping-dark.svg"
+        },
+        "enablement": "gridkitStudio.caseReady"
+      },
+      {
+        "command": "gridkitStudio.traceScales",
+        "title": "Monitor Scales",
+        "category": "GridKit Studio",
+        "icon": {
+          "light": "assets/icons/scale-light.svg",
+          "dark": "assets/icons/scale-dark.svg"
+        },
+        "enablement": "gridkitStudio.hasSamples"
+      },
+      {
+        "command": "gridkitStudio.traceMappings",
+        "title": "Monitor Mappings",
+        "category": "GridKit Studio",
+        "icon": {
+          "light": "assets/icons/mapping-light.svg",
+          "dark": "assets/icons/mapping-dark.svg"
+        },
+        "enablement": "gridkitStudio.hasSamples"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "gridkitStudio.projection",
+        "label": "Projection"
       }
     ],
     "menus": {
+      "gridkitStudio.projection": [
+        {
+          "command": "gridkitStudio.projectFlat",
+          "group": "projection@1"
+        },
+        {
+          "command": "gridkitStudio.projectTilt",
+          "group": "projection@2"
+        },
+        {
+          "command": "gridkitStudio.projectGlobe",
+          "group": "projection@3"
+        }
+      ],
       "editor/title": [
+        {
+          "submenu": "gridkitStudio.projection",
+          "when": "activeCustomEditorId == gridkitStudio.network",
+          "group": "0_camera@1"
+        },
+        {
+          "command": "gridkitStudio.toggleOrbit",
+          "when": "activeCustomEditorId == gridkitStudio.network",
+          "group": "0_camera@2"
+        },
         {
           "command": "gridkitStudio.fitAll",
           "when": "activeCustomEditorId == gridkitStudio.network",
-          "group": "navigation@1"
+          "group": "0_camera@3"
         },
         {
           "command": "gridkitStudio.showJson",
           "when": "activeCustomEditorId == gridkitStudio.network",
-          "group": "navigation@2"
-        },
-        {
-          "command": "gridkitStudio.openCasePanel",
-          "when": "activeCustomEditorId == gridkitStudio.network",
-          "group": "1_view@1"
-        },
-        {
-          "command": "gridkitStudio.openMonitor",
-          "when": "activeCustomEditorId == gridkitStudio.network",
-          "group": "1_view@2"
-        },
-        {
-          "command": "gridkitStudio.exportVideo",
-          "when": "activeCustomEditorId == gridkitStudio.network",
-          "group": "1_view@3"
-        },
-        {
-          "command": "gridkitStudio.exportImage",
-          "when": "activeCustomEditorId == gridkitStudio.network",
-          "group": "1_view@4"
+          "group": "navigation@3"
         },
         {
           "command": "gridkitStudio.reloadView",
           "when": "activeCustomEditorId == gridkitStudio.network",
-          "group": "3_view@1"
+          "group": "1_view@1"
         },
         {
           "command": "gridkitStudio.networkSettings",
           "when": "activeCustomEditorId == gridkitStudio.network",
-          "group": "3_view@2"
+          "group": "1_view@2"
+        },
+        {
+          "command": "gridkitStudio.scales",
+          "when": "activeCustomEditorId == gridkitStudio.network",
+          "group": "navigation@1"
+        },
+        {
+          "command": "gridkitStudio.mappings",
+          "when": "activeCustomEditorId == gridkitStudio.network",
+          "group": "navigation@2"
         }
       ],
       "explorer/context": [
@@ -499,12 +568,12 @@
         },
         {
           "command": "gridkitStudio.openNetwork",
-          "when": "resourceFilename =~ /\\.case\\.json$/i",
+          "when": "resourceFilename =~ /\\.(case|solver)\\.json$/i",
           "group": "gridkit@0"
         },
         {
-          "command": "gridkitStudio.openCasePanel",
-          "when": "resourceFilename =~ /\\.case\\.json$/i",
+          "command": "gridkitStudio.openDataPanel",
+          "when": "resourceFilename =~ /\\.(case|solver)\\.json$/i",
           "group": "gridkit@1"
         }
       ],
@@ -516,12 +585,12 @@
         },
         {
           "command": "gridkitStudio.openNetwork",
-          "when": "resourceFilename =~ /\\.case\\.json$/i",
+          "when": "resourceFilename =~ /\\.(case|solver)\\.json$/i",
           "group": "gridkit@0"
         },
         {
-          "command": "gridkitStudio.openCasePanel",
-          "when": "resourceFilename =~ /\\.case\\.json$/i",
+          "command": "gridkitStudio.openDataPanel",
+          "when": "resourceFilename =~ /\\.(case|solver)\\.json$/i",
           "group": "gridkit@1"
         }
       ],
@@ -534,39 +603,29 @@
       ],
       "view/title": [
         {
-          "command": "gridkitStudio.chooseType",
-          "when": "view == gridkitStudio.case && gridkitStudio.caseReady",
+          "command": "gridkitStudio.chooseElementType",
+          "when": "view == gridkitStudio.data && gridkitStudio.caseReady",
           "group": "navigation@1"
         },
         {
-          "command": "gridkitStudio.filterRows",
-          "when": "view == gridkitStudio.case && gridkitStudio.caseReady",
+          "command": "gridkitStudio.clearFilter",
+          "when": "view == gridkitStudio.data && gridkitStudio.dataFiltered",
           "group": "navigation@2"
         },
         {
-          "command": "gridkitStudio.clearFilter",
-          "when": "view == gridkitStudio.case && gridkitStudio.caseFiltered",
+          "command": "gridkitStudio.chooseColumns",
+          "when": "view == gridkitStudio.data && gridkitStudio.caseReady",
           "group": "navigation@3"
         },
         {
-          "command": "gridkitStudio.chooseColumns",
-          "when": "view == gridkitStudio.case && gridkitStudio.caseReady",
-          "group": "navigation@4"
-        },
-        {
           "command": "gridkitStudio.resetColumns",
-          "when": "view == gridkitStudio.case && gridkitStudio.caseReady",
+          "when": "view == gridkitStudio.data && gridkitStudio.caseReady",
           "group": "1_columns@1"
         },
         {
           "command": "gridkitStudio.showJson",
-          "when": "view == gridkitStudio.case && gridkitStudio.hasCase",
+          "when": "view == gridkitStudio.data && gridkitStudio.hasCase",
           "group": "2_source@1"
-        },
-        {
-          "command": "gridkitStudio.newMonitor",
-          "when": "view == gridkitStudio.monitor",
-          "group": "navigation@0"
         },
         {
           "command": "gridkitStudio.stopSimulation",
@@ -582,11 +641,6 @@
           "command": "gridkitStudio.timeWindow",
           "when": "view == gridkitStudio.monitor && gridkitStudio.hasSamples",
           "group": "1_time@1"
-        },
-        {
-          "command": "gridkitStudio.openResults",
-          "when": "view == gridkitStudio.monitor",
-          "group": "2_results@1"
         },
         {
           "command": "gridkitStudio.exportCsv",
@@ -622,6 +676,16 @@
           "command": "gridkitStudio.exportSettings",
           "when": "view == gridkitStudio.export",
           "group": "navigation@1"
+        },
+        {
+          "command": "gridkitStudio.traceScales",
+          "when": "view == gridkitStudio.monitor && gridkitStudio.hasSamples",
+          "group": "navigation@2"
+        },
+        {
+          "command": "gridkitStudio.traceMappings",
+          "when": "view == gridkitStudio.monitor && gridkitStudio.hasSamples",
+          "group": "navigation@3"
         }
       ],
       "webview/context": [
@@ -636,8 +700,8 @@
           "group": "navigation@2"
         },
         {
-          "command": "gridkitStudio.revealInCasePanel",
-          "when": "gridkitStudio.element && gridkitStudio.origin != case",
+          "command": "gridkitStudio.revealInDataPanel",
+          "when": "gridkitStudio.element && gridkitStudio.origin != data",
           "group": "navigation@3"
         },
         {
@@ -667,7 +731,7 @@
         },
         {
           "command": "gridkitStudio.clearFilter",
-          "when": "gridkitStudio.origin == case && gridkitStudio.caseFiltered",
+          "when": "gridkitStudio.origin == data && gridkitStudio.dataFiltered",
           "group": "2_view@5"
         },
         {
@@ -731,24 +795,24 @@
           "group": "1_split@2"
         },
         {
-          "command": "gridkitStudio.newMonitor",
-          "when": "gridkitStudio.scope == monitors",
-          "group": "1_new@1"
-        },
-        {
           "command": "gridkitStudio.splitMonitor",
           "when": "gridkitStudio.scope == monitors && gridkitStudio.canSplit",
           "group": "2_monitors@1"
         },
         {
-          "command": "gridkitStudio.openResults",
-          "when": "gridkitStudio.scope == monitors",
-          "group": "3_results@1"
-        },
-        {
           "command": "gridkitStudio.monitorSettings",
           "when": "gridkitStudio.scope == monitors",
           "group": "4_view@1"
+        },
+        {
+          "command": "gridkitStudio.runSimulation",
+          "when": "webviewId == gridkitStudio.network && gridkitStudio.solverDocument",
+          "group": "1_run@1"
+        },
+        {
+          "command": "gridkitStudio.exportImage",
+          "when": "webviewId == gridkitStudio.network && !gridkitStudio.element",
+          "group": "3_export@1"
         }
       ],
       "commandPalette": [
@@ -761,16 +825,16 @@
           "when": "false"
         },
         {
-          "command": "gridkitStudio.openCasePanel",
+          "command": "gridkitStudio.openDataPanel",
           "when": "gridkitStudio.hasCase"
         },
         {
-          "command": "gridkitStudio.revealInCasePanel",
+          "command": "gridkitStudio.revealInDataPanel",
           "when": "false"
         },
         {
           "command": "gridkitStudio.openMonitor",
-          "when": "gridkitStudio.hasCase"
+          "when": "gridkitStudio.hasSamples"
         },
         {
           "command": "gridkitStudio.revealInMonitor",
@@ -825,10 +889,6 @@
           "when": "gridkitStudio.hasCase"
         },
         {
-          "command": "gridkitStudio.openResults",
-          "when": "gridkitStudio.hasCase"
-        },
-        {
           "command": "gridkitStudio.exportCsv",
           "when": "gridkitStudio.hasResults"
         },
@@ -857,6 +917,22 @@
           "when": "gridkitStudio.hasSamples"
         },
         {
+          "command": "gridkitStudio.projectFlat",
+          "when": "activeCustomEditorId == gridkitStudio.network"
+        },
+        {
+          "command": "gridkitStudio.projectTilt",
+          "when": "activeCustomEditorId == gridkitStudio.network"
+        },
+        {
+          "command": "gridkitStudio.projectGlobe",
+          "when": "activeCustomEditorId == gridkitStudio.network"
+        },
+        {
+          "command": "gridkitStudio.toggleOrbit",
+          "when": "activeCustomEditorId == gridkitStudio.network"
+        },
+        {
           "command": "gridkitStudio.fitAll",
           "when": "gridkitStudio.hasCase"
         },
@@ -873,11 +949,7 @@
           "when": "gridkitStudio.hasSamples"
         },
         {
-          "command": "gridkitStudio.chooseType",
-          "when": "gridkitStudio.hasCase"
-        },
-        {
-          "command": "gridkitStudio.filterRows",
+          "command": "gridkitStudio.chooseElementType",
           "when": "gridkitStudio.hasCase"
         },
         {
@@ -906,7 +978,7 @@
         },
         {
           "command": "gridkitStudio.clearFilter",
-          "when": "gridkitStudio.caseFiltered"
+          "when": "gridkitStudio.dataFiltered"
         },
         {
           "command": "gridkitStudio.hideColumn",
@@ -926,11 +998,27 @@
         },
         {
           "command": "gridkitStudio.exportVideo",
-          "when": "gridkitStudio.hasCase"
+          "when": "gridkitStudio.hasSamples"
         },
         {
           "command": "gridkitStudio.exportImage",
           "when": "false"
+        },
+        {
+          "command": "gridkitStudio.scales",
+          "when": "gridkitStudio.caseReady"
+        },
+        {
+          "command": "gridkitStudio.mappings",
+          "when": "gridkitStudio.caseReady"
+        },
+        {
+          "command": "gridkitStudio.traceScales",
+          "when": "gridkitStudio.hasSamples"
+        },
+        {
+          "command": "gridkitStudio.traceMappings",
+          "when": "gridkitStudio.hasSamples"
         }
       ]
     },
@@ -941,6 +1029,9 @@
         "selector": [
           {
             "filenamePattern": "*.[cC][aA][sS][eE].[jJ][sS][oO][nN]"
+          },
+          {
+            "filenamePattern": "*.[sS][oO][lL][vV][eE][rR].[jJ][sS][oO][nN]"
           }
         ],
         "priority": "default"
@@ -956,8 +1047,8 @@
       ],
       "panel": [
         {
-          "id": "gridkitStudio-case",
-          "title": "Case",
+          "id": "gridkitStudio-data",
+          "title": "Data",
           "icon": "assets/gridkit.svg"
         },
         {
@@ -975,10 +1066,10 @@
           "type": "webview"
         }
       ],
-      "gridkitStudio-case": [
+      "gridkitStudio-data": [
         {
-          "id": "gridkitStudio.case",
-          "name": "Case",
+          "id": "gridkitStudio.data",
+          "name": "Data",
           "type": "webview"
         }
       ],
@@ -1060,26 +1151,34 @@
             "markdownDescription": "Show bus names.",
             "type": "boolean"
           },
+          "gridkitStudio.network.transmissionLevel": {
+            "default": 0,
+            "scope": "resource",
+            "order": 4,
+            "markdownDescription": "Draw buses at or above this nominal voltage (kV) over lines. Use 0 to choose the level from the case.",
+            "type": "number",
+            "minimum": 0
+          },
           "gridkitStudio.network.vertexRadius": {
             "default": 2.5,
             "scope": "resource",
-            "order": 4,
-            "markdownDescription": "Radius in CSS pixels, at least the edge width. Size mappings start from this radius.",
+            "order": 5,
+            "markdownDescription": "Maximum automatic radius in CSS pixels, at least the edge width. Size mappings start from this radius.",
             "type": "number",
             "minimum": 2
           },
           "gridkitStudio.network.edgeWidth": {
             "default": 2,
             "scope": "resource",
-            "order": 5,
-            "markdownDescription": "Width in CSS pixels, at least 2. Width mappings start from this width.",
+            "order": 6,
+            "markdownDescription": "Maximum automatic width in CSS pixels, at least 2. Width mappings start from this width.",
             "type": "number",
             "minimum": 2
           },
           "gridkitStudio.network.colormap": {
             "default": "viridis",
             "scope": "resource",
-            "order": 6,
+            "order": 7,
             "type": "string",
             "enum": [
               "amber",
@@ -1167,7 +1266,7 @@
           "gridkitStudio.network.transitionDuration": {
             "default": 0.3,
             "scope": "resource",
-            "order": 7,
+            "order": 8,
             "markdownDescription": "Seconds.",
             "type": "number",
             "minimum": 0
@@ -1175,7 +1274,7 @@
           "gridkitStudio.network.height": {
             "default": 0.2,
             "scope": "resource",
-            "order": 8,
+            "order": 9,
             "markdownDescription": "Height of the largest mapped value, as a fraction of the case's width.",
             "type": "number",
             "minimum": 0.01
@@ -1183,7 +1282,7 @@
           "gridkitStudio.network.wheelBehavior": {
             "default": "wheel",
             "scope": "resource",
-            "order": 9,
+            "order": 10,
             "type": "string",
             "enum": [
               "wheel",
@@ -1201,7 +1300,7 @@
           "gridkitStudio.network.motion": {
             "default": "system",
             "scope": "resource",
-            "order": 10,
+            "order": 11,
             "type": "string",
             "enum": [
               "system",
@@ -1217,7 +1316,7 @@
           "gridkitStudio.network.pickingDistance": {
             "default": 8,
             "scope": "resource",
-            "order": 11,
+            "order": 12,
             "markdownDescription": "How near the pointer finds an element, in CSS pixels.",
             "type": "integer",
             "minimum": 0
@@ -1524,7 +1623,7 @@
           {
             "id": "open",
             "title": "Open a case",
-            "description": "[Open Case](command:gridkitStudio.openCase). The Network opens as an editor. Case and Monitor are in the bottom panel.",
+            "description": "[Open Case](command:gridkitStudio.openCase). The Network opens as an editor. Data and Monitor are in the bottom panel.",
             "media": {
               "markdown": "assets/walkthrough.md"
             },
@@ -1535,7 +1634,7 @@
           {
             "id": "inspect",
             "title": "Inspect",
-            "description": "Select an element in the Network or the Case panel, and it is selected in the other views too.",
+            "description": "Select an element in the Network to find it in Data. Model shows connections and parameters. State shows initial values from the solver’s state file.",
             "media": {
               "markdown": "assets/walkthrough.md"
             },
@@ -1546,7 +1645,7 @@
           {
             "id": "simulate",
             "title": "Simulate and plot",
-            "description": "Right-click a .solver.json and choose Run Dynamic Simulation. The Monitor lists each signal in the case's mon lists and plots the results as GridKit writes them.\n[Open Monitor](command:gridkitStudio.openMonitor)",
+            "description": "Right-click a .solver.json and choose Run DynamicSimulation. The Monitor lists recorded signals once samples are available.",
             "media": {
               "markdown": "assets/walkthrough.md"
             },

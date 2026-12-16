@@ -1,19 +1,15 @@
-import { execFileSync } from 'node:child_process'
-import { createRequire } from 'node:module'
-import { dirname, resolve } from 'node:path'
+import { copyFile, mkdir } from 'node:fs/promises'
+import { resolve } from 'node:path'
 
 import { runTests } from '@vscode/test-web'
 import { build } from 'esbuild'
 
 import { browserPlatform } from '../scripts/platform.mjs'
 
-const require = createRequire(createRequire(import.meta.url).resolve('@vscode/test-web'))
-const cli = resolve(dirname(require.resolve('playwright/package.json')), 'cli.js')
-execFileSync(
-  process.execPath,
-  [cli, 'install', ...(process.argv.includes('--install-deps') ? ['--with-deps'] : []), 'chromium'],
-  { stdio: 'inherit', windowsHide: true },
-)
+const folderPath = resolve('output/browser/workspace')
+await mkdir(folderPath, { recursive: true })
+for (const file of ['IEEE39.case.json', 'IEEE39.state.json'])
+  await copyFile(resolve('cases', 'IEEE39', file), resolve(folderPath, file))
 const watchdog = setTimeout(() => {
   console.error('Browser tests timed out.')
   process.exit(1)
@@ -36,7 +32,7 @@ await runTests({
   headless: true,
   extensionDevelopmentPath: root,
   extensionTestsPath: tests,
-  folderPath: resolve('cases'),
+  folderPath,
   testRunnerDataDir: resolve('.vscode-test/web'),
   verbose: true,
 })

@@ -1,22 +1,22 @@
 import type { Id } from 'latkit'
 import * as vscode from 'vscode'
 
-import { rowsOf } from '../shared/cells.js'
-import { isRange, type TableRequest } from '../shared/data.js'
-import type { Entity, Field } from '../shared/document.js'
-import { formatNumber } from '../shared/format.js'
-import { type Command, isCaseFile } from '../shared/ids.js'
-import { type Target, targetOf } from '../shared/menus.js'
-import { revisionOf, type Summary, type ViewAction, type ViewKind } from '../shared/messages.js'
+import { rowsOf } from '../protocol/cells.js'
+import { isRange, type TableRequest } from '../protocol/data.js'
+import type { Entity, Field } from '../protocol/document.js'
+import { formatNumber } from '../protocol/format.js'
+import { type Command, isDocument } from '../protocol/ids.js'
+import { type Target, targetOf } from '../protocol/menus.js'
+import { revisionOf, type Summary, type ViewAction, type ViewKind } from '../protocol/messages.js'
+import { registerPlayback } from '../workspace/playback.js'
+import type { Session } from '../workspace/session.js'
+import type { Studio } from '../workspace/studio.js'
+import { registerData } from './data.js'
 import { registerDisplay } from './display.js'
 import { registerElements } from './elements.js'
 import { registerMonitor } from './monitor.js'
-import { registerPlayback } from './playback.js'
 import { noCase } from './report.js'
 import { registerRuns } from './runs.js'
-import type { Session } from './session.js'
-import type { Studio } from './studio.js'
-import { registerTable } from './table.js'
 
 /** What a command acts on. A context menu command acts on its menu's target; any other command
  *  acts on the selection. */
@@ -65,7 +65,7 @@ function commandsOf(studio: Studio) {
     const target = targetOf(value)
     // An editor menu passes whatever file it shows, which may not be a case.
     const named = value instanceof vscode.Uri ? value.toString() : target?.uri
-    const uri = named !== undefined && isCaseFile(named) ? named : studio.active
+    const uri = named !== undefined && isDocument(named) ? named : studio.active
     if (!uri) throw noCase()
     const session = studio.get(uri) ?? studio.activate(uri)
     const selected = target ? undefined : session.selection
@@ -130,7 +130,7 @@ function commandsOf(studio: Studio) {
 export function registerCommands(studio: Studio) {
   const commands = commandsOf(studio)
   registerElements(commands)
-  registerTable(commands)
+  registerData(commands)
   registerMonitor(commands)
   registerPlayback(commands)
   registerDisplay(commands)

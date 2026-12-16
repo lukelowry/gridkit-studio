@@ -9,7 +9,8 @@ import type { Frame } from 'playwright-core'
 import { PNG } from 'pngjs'
 import * as vscode from 'vscode'
 
-import type { TileRequest } from '../../src/shared/data.js'
+import type { TileRequest } from '../../src/protocol/data.js'
+import { menuContext } from '../../src/protocol/menus.js'
 import {
   idle,
   simpleDialog,
@@ -36,6 +37,37 @@ async function png(path: string): Promise<PNG> {
   return image
 }
 
+/** A valid MP4 can still have the entire picture squeezed into its top left corner. */
+async function videoFrame(preview: Frame, path: string, width: number, height: number) {
+  const bytes = await readFile(path)
+  const frame = await preview.evaluate(async (encoded) => {
+    const clip = document.querySelector('video')!
+    await new Promise<void>((resolve, reject) => {
+      clip.onerror = () => reject(new Error(clip.error?.message ?? 'Cannot decode the video'))
+      clip.onloadedmetadata = () => {
+        clip.currentTime = clip.duration / 2
+      }
+      clip.onseeked = () => resolve()
+      clip.src = 'data:video/mp4;base64,' + encoded
+    })
+    const canvas = document.createElement('canvas')
+    canvas.width = 160
+    canvas.height = 90
+    const context = canvas.getContext('2d')!
+    context.drawImage(clip, 0, 0, canvas.width, canvas.height)
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
+    const red = pixels.filter((_, i) => i % 4 === 0)
+    const corners = [red[0], red[canvas.width - 1], red[red.length - canvas.width], red.at(-1)]
+    return { size: [clip.videoWidth, clip.videoHeight], corners, darkest: Math.min(...red) }
+  }, bytes.toString('base64'))
+  assert.deepEqual(frame.size, [width, height], path)
+  assert.ok(
+    frame.corners.every((red) => red! > 80),
+    `${path} has black borders: ${frame.corners}`,
+  )
+  assert.ok(frame.darkest < 180, `${path} is blank`)
+}
+
 suite('Journeys', function () {
   this.timeout(180_000)
   let bench: TestHost
@@ -46,12 +78,51 @@ suite('Journeys', function () {
   })
   suiteTeardown(() => simpleDialog(undefined))
 
+  test('projection stays in the editor and follows its exported framing', async () => {
+    const { uri, network } = await bench.openCase('cases/ACTIVSg2000/ACTIVSg2000.case.json')
+    const configuration = () =>
+      vscode.workspace.getConfiguration('gridkitStudio', uri).get('network.projection')
+    const before = configuration()
+    const session = bench.studio.get(uri.toString())!
+    await bench.title('Globe')
+    await until(
+      () => network.evaluate<boolean>("gridkitStats().space.earth.projection === 'globe'"),
+      'earth shown as a globe',
+    )
+    await until(() => session.framing?.projection === 'globe', 'the globe framing reaches Export')
+    assert.equal(configuration(), before)
+    await vscode.commands.executeCommand('workbench.action.keepEditor')
+    await bench.open()
+    await vscode.commands.executeCommand('vscode.openWith', uri, 'gridkitStudio.network')
+    const restored = await bench.view('network', uri.toString())
+    await visible(restored, 'canvas[data-rendered=true]')
+    assert.equal(await restored.evaluate('gridkitStats().space.earth.projection'), 'globe')
+    await bench.title('Flat')
+    await until(() => session.framing?.projection === 'mercator', 'flat framing reaches Export')
+    await bench.reset()
+  })
+
   test('every view draws the case, and a bus picked in the Network is picked in all', async () => {
     const network = await bench.open()
-    const table = await bench.show('case')
+    assert.equal(await network.locator('[role=toolbar]').count(), 0)
+    await bench.title('Tilt')
+    await until(
+      () => network.evaluate<boolean>('gridkitSelection().camera.pitch > 0'),
+      'camera tilts',
+    )
+    await bench.title('Flat')
+    await until(
+      () => network.evaluate<boolean>('gridkitSelection().camera.pitch === 0'),
+      'camera flattens',
+    )
+    await bench.title('Toggle Orbit')
+    await until(() => network.evaluate<boolean>('gridkitSelection().orbit !== 0'), 'orbit starts')
+    await bench.title('Toggle Orbit')
+    await until(() => network.evaluate<boolean>('gridkitSelection().orbit === 0'), 'orbit stops')
+    const table = await bench.show('data')
     await visible(table, 'tbody .cell')
-    // Click the bus nearest the center, away from the toolbar.
-    await vscode.commands.executeCommand('gridkitStudio.fitAll', bench.uri)
+    assert.ok(await table.getByRole('button', { name: 'State', exact: true }).isDisabled())
+    await bench.title('Fit All')
     await idle(network)
     const box = (await network.locator('canvas').boundingBox())!
     const ids = bench.source.buses.map(({ number }) => number)
@@ -85,12 +156,51 @@ suite('Journeys', function () {
     )
   })
 
-  test('a run of the solver file is followed live, then played', async function () {
-    if (!(await bench.gridkit())) this.skip()
+  test('a solver applies partition colors without opening a recording until samples exist', async () => {
+    const solver = vscode.Uri.joinPath(bench.solver, '..', 'partition.solver.json')
+    await bench.write(
+      JSON.stringify({
+        system_model_file: 'IEEE39.case.json',
+        partition_file: 'IEEE39.partition.json',
+        state_file: 'IEEE39.state.json',
+        output_file: 'missing.csv',
+        events: [],
+        tmax: 2,
+      }),
+      solver,
+    )
+    const { session, network } = await bench.openSolver(solver)
+    assert.equal(session.results, undefined)
+    assert.equal(session.monitors.length, 0)
+    assert.equal(session.mappings.vertexColor?.field, 'partition.group')
+    await idle(network)
+    const drawn = await network.evaluate<{ vertexColor: { field: string } }>(
+      'gridkitStats().mappings',
+    )
+    assert.equal(drawn.vertexColor.field, 'partition.group')
+    const data = await bench.show('data')
+    const kv = 'thead th[data-field="params.kv"]'
+    const vr = 'tbody td[data-field="state.Vr"]'
+    await visible(data, kv)
+    assert.equal(await data.locator('[data-field^="state."]').count(), 0)
+    await data.getByRole('button', { name: 'State', exact: true }).click()
+    await visible(data, vr)
+    assert.equal(await data.locator('[data-field^="params."], [data-field^="ports."]').count(), 0)
+    assert.equal(await data.getByRole('combobox').count(), 0)
+    assert.equal(await data.locator('table').getAttribute('aria-label'), 'State Bus fields')
+    await data.getByRole('button', { name: 'Model', exact: true }).click()
+    await visible(data, kv)
+    assert.equal(await data.locator(vr).count(), 0)
+    session.channel('vertexColor', { table: 'Bus', field: 'params.kv' })
+    assert.equal(session.mappings.vertexColor?.field, 'params.kv')
+    session.channel('vertexColor', 'auto')
+    assert.equal(session.mappings.vertexColor?.field, 'partition.group')
+  })
+  test('a run of the solver file is followed live, then played', async () => {
     await bench.record(VM.table, [VM.field, 'Va'])
     bench.session.showMonitor(VM)
     await bench.writeSolver({ tmax: 2, dt_monitor: 0.001, events: [] })
-    bench.explorer('Run Dynamic Simulation')
+    bench.explorer('Run DynamicSimulation')
     const monitor = await bench.view('monitor')
     await until(() => bench.session.run?.state === 'complete', 'the run ends', 120_000)
     await visible(monitor, 'canvas[data-rendered=true]')
@@ -158,19 +268,19 @@ suite('Journeys', function () {
     bench.session.transport.seek(0)
     bench.session.transport.play()
     await together(monitor, 0.001, end - 0.001)
-    await bench.show('case')
+    await bench.show('data')
     bench.session.transport.pause()
     bench.session.transport.seek(0.75)
     const reopened = await bench.show('monitor')
     await together(reopened, 0.75, 0.75)
   })
 
-  test('the Network is saved as a picture, and the Monitor as a video', async () => {
+  test('the Network image keeps its size and each video layout fills the frame', async () => {
     const network = await bench.open()
     // A video keeps the Network's idle framing: its camera and canvas size.
     await idle(network)
     const framing = await network.evaluate<unknown>(
-      `({ camera: gridkitSelection().camera, size: [document.querySelector('canvas').clientWidth, document.querySelector('canvas').clientHeight] })`,
+      `({ camera: gridkitSelection().camera, projection:gridkitSelection().projection, orbit:gridkitSelection().orbit, size: [document.querySelector('canvas').clientWidth, document.querySelector('canvas').clientHeight] })`,
     )
     await until(
       () => JSON.stringify(bench.session.framing) === JSON.stringify(framing),
@@ -178,7 +288,18 @@ suite('Journeys', function () {
     )
     const image = vscode.Uri.joinPath(bench.uri, '..', 'IEEE39 network.png')
     await rm(image.fsPath, { force: true })
-    await bench.title('Export Image')
+    const summary = await bench.studio.files.read(bench.key)
+    const context = menuContext(summary, {
+      uri: summary.uri,
+      version: summary.version,
+      origin: 'network',
+    })
+    const { command } = bench.menus.find('webview/context', 'Export Image', {
+      ...bench.keys(),
+      ...context,
+      webviewId: 'gridkitStudio.network',
+    })
+    bench.command(command, context)
     await bench.dialog(image.fsPath)
     const { width } = await png(image.fsPath)
     const shown = await network.evaluate<number>(
@@ -187,32 +308,62 @@ suite('Journeys', function () {
     assert.ok(Math.abs(width - 2 * shown) <= 2, `${width} wide for ${shown}`)
 
     await bench.results()
-    const video = vscode.Uri.joinPath(bench.uri, '..', 'IEEE39 run.mp4')
-    await rm(video.fsPath, { force: true })
     const exporter = await bench.show('export')
     await visible(exporter, '[data-testid="export"]')
-    for (const [name, on] of [
-      ['Network', false],
-      ['Monitor', true],
-    ] as const) {
-      const toggle = exporter.getByRole('switch', { name, exact: true })
-      if (((await toggle.getAttribute('aria-checked')) === 'true') !== on) await toggle.click()
-    }
-    await exporter.getByLabel('Size', { exact: true }).selectOption({ label: '720p' })
+    await exporter.getByLabel('Theme', { exact: true }).selectOption({ label: 'Light' })
     const start = exporter.locator('[data-testid="export-start"]')
-    await until(() => start.isEnabled(), 'the export can start')
-    await start.press('Enter')
-    await bench.dialog(video.fsPath)
-    await until(
-      async () =>
-        !(await exporter.evaluate<boolean>('gridkitExport().running')) &&
-        (await readFile(video.fsPath).then(
-          () => true,
-          () => false,
-        )),
-      'the video written',
+    const videos: [string, number, number][] = []
+    for (const [mode, width, height] of [
+      ['Network', 1280, 720],
+      ['Stacked', 1920, 1080],
+      ['Side by side', 1280, 720],
+      ['Monitor', 1280, 720],
+    ] as const) {
+      const video = vscode.Uri.joinPath(bench.uri, '..', `IEEE39 ${mode}.mp4`)
+      await rm(video.fsPath, { force: true })
+      const both = mode === 'Stacked' || mode === 'Side by side'
+      for (const name of ['Network', 'Monitor']) {
+        const toggle = exporter.getByRole('switch', { name, exact: true })
+        const on = both || mode === name
+        if (((await toggle.getAttribute('aria-checked')) === 'true') !== on) await toggle.click()
+      }
+      if (both) await exporter.getByLabel('Layout', { exact: true }).selectOption({ label: mode })
+      await exporter.getByLabel('Size', { exact: true }).selectOption({ label: `${height}p` })
+      await until(() => start.isEnabled(), 'the export can start')
+      await start.press('Enter')
+      await bench.dialog(video.fsPath)
+      await until(
+        async () => !(await exporter.evaluate<boolean>('gridkitExport().running')),
+        'the video written',
+      )
+      videos.push([video.fsPath, width, height])
+    }
+    // Decode in a test webview. VS Code's workbench only plays media from its own origin.
+    const panel = vscode.window.createWebviewPanel(
+      'videoCheck',
+      'Video check',
+      vscode.ViewColumn.One,
+      {
+        enableScripts: true,
+        localResourceRoots: [],
+      },
     )
-    const bytes = await readFile(video.fsPath)
-    assert.equal(bytes.toString('ascii', 4, 8), 'ftyp', 'an MP4')
+    try {
+      panel.webview.html =
+        '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; media-src data:"><video id="video-check"></video>'
+      const preview = await until(async () => {
+        for (const frame of bench.page.frames())
+          if (
+            await frame
+              .locator('#video-check')
+              .count()
+              .catch(() => 0)
+          )
+            return frame
+      }, 'the video preview')
+      for (const [path, width, height] of videos) await videoFrame(preview, path, width, height)
+    } finally {
+      panel.dispose()
+    }
   })
 })

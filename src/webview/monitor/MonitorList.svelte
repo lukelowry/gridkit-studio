@@ -7,10 +7,10 @@ focuses its plot, and a row's menu holds the rest. -->
 </script>
 
 <script lang="ts">
-  import { fieldKey, sameField } from '../../shared/document.js'
-  import { CHANNELS, channelsOf } from '../../shared/mappings.js'
-  import type { Monitor, ViewState } from '../../shared/messages.js'
-  import { monitorName } from '../../shared/monitors.js'
+  import { fieldKey, sameField } from '../../protocol/document.js'
+  import { CHANNELS, channelsOf } from '../../protocol/mappings.js'
+  import type { Monitor, ViewState } from '../../protocol/messages.js'
+  import { monitorName } from '../../protocol/monitors.js'
   import { contextOf, nativeMenu } from '../menu.js'
   import Icon from '../ui/Icon.svelte'
 

@@ -7,22 +7,20 @@ import { dirname, join } from '../platform/path.js'
 let loading: Promise<void> | undefined
 
 /** Compiles latkit's module from `wasmPath` once per worker. A failed load is retried on the next
- *  call. The workers give latkit no jobs, so Node needs no more than the module. A browser worker
- *  runs from a blob, which latkit's own asset URLs cannot be resolved against, so there it names
- *  the jobs module and the worker beside the module too. */
+ *  call. Both hosts compile the jobs module for TileWriter. */
 export function loadNative(wasmPath: string): Promise<void> {
   return (loading ??= (async () => {
     const beside = (file: string) => readFile(join(dirname(wasmPath), file))
     const wasm = await WebAssembly.compile(await readFile(wasmPath))
     const assets = browser
       ? {
-          jobs: await WebAssembly.compile(await beside('latkit-jobs.wasm')),
+          jobs: await WebAssembly.compile(await beside('latkit_jobs_bg.wasm')),
           worker: await beside('latkit-worker.js').then((source) => {
             const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
             return () => new globalThis.Worker(url)
           }),
         }
-      : {}
+      : { jobs: await WebAssembly.compile(await beside('latkit_jobs_bg.wasm')) }
     await load({ wasm, ...assets })
   })().catch((error: unknown) => {
     loading = undefined

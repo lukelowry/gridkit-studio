@@ -1,1 +1,4 @@
 * text=auto eol=lf
+
+# Preserve upstream license text and generated artifacts byte for byte.
+vendor/engine/** -text -whitespace
